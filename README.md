@@ -1,5 +1,7 @@
 # erikwang2013/jwt-webman
 
+> 官网 / Website: [https://package.erik.xyz/jwt/](https://package.erik.xyz/jwt/)
+
 一款兼容 webman、Laravel、ThinkPHP、Hyperf、Yii2、Yii3 的 JWT 认证插件，也能直接在原生 PHP（无框架）项目中使用。一套框架无关内核 + 七种接入方式 + 四种可插拔黑名单存储，适用于分布式部署，安装简单快捷。
 
 ![项目宠物：钥匙小卫 Kee](./docs/pet.svg)

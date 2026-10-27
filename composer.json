@@ -1,6 +1,7 @@
 {
     "name": "erikwang2013/jwt-webman",
     "description": "A framework-agnostic JWT plugin for plain PHP and webman, Laravel, ThinkPHP, Hyperf, Yii2, Yii3: one core, a request guard or six native adapters, pluggable blacklist storage (redis / database / file / memcached).",
+    "homepage": "https://package.erik.xyz/jwt/",
     "keywords": [
         "erik",
         "erikwang2013",
