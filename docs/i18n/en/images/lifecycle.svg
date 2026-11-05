@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="730" viewBox="0 0 960 730" role="img" aria-labelledby="lifeTitle lifeDesc"
-     font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+     font-family="'Noto Sans SC', 'Source Han Sans SC', 'Noto Sans CJK SC', 'WenQuanYi Micro Hei', sans-serif">
   <title id="lifeTitle">erikwang2013/jwt-webman token lifecycle</title>
   <desc id="lifeDesc">Seven stages from issue, delivery and validation through allow or deny, refresh, revocation and expiry cleanup, plus the Active → In Use → Refreshed / Revoked → Expired → Cleaned state flow.</desc>
   <defs>

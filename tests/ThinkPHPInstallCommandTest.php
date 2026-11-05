@@ -82,7 +82,8 @@ class ThinkPHPInstallCommandTest extends TestCase
 
         $output = implode("\n", $GLOBALS['__jwt_fw']['outputs']);
         $this->assertStringContainsString('Config published to', $output);
-        $this->assertMatchesRegularExpression('/JWT_SECRET_KEY: [0-9a-f]{64}/', $output);
+        // 密钥已写入 .env，不再回显到日志
+        $this->assertStringNotContainsString('JWT_SECRET_KEY:', $output);
     }
 
     public function testExecuteWithoutEnvFileDoesNotCrash(): void

@@ -153,6 +153,12 @@ class JWTFactory
         $marker = sys_get_temp_dir() . '/jwt_cleanup_' . md5($seed) . '.ts';
 
         register_shutdown_function(function () use ($jwt, $cleanupInterval, $marker) {
+            // 共享临时目录里的固定文件名可能被本地用户预置成符号链接，
+            // 不跟随链接，避免把时间戳写进其他可写文件
+            if (is_link($marker)) {
+                return;
+            }
+
             if (!self::cleanupDue($marker, $cleanupInterval)) {
                 return;
             }

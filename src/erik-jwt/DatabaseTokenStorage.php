@@ -16,7 +16,7 @@ use PDO;
 use PDOException;
 use PDOStatement;
 
-class DatabaseTokenStorage implements TokenStorageInterface
+class DatabaseTokenStorage implements TokenStorageInterface, AtomicTokenStorageInterface
 {
     /** 主键/唯一键冲突：MySQL 与 SQLite 为 23000，PostgreSQL 为 23505 */
     private const DUPLICATE_KEY_SQLSTATES = ['23000', '23505'];
@@ -57,6 +57,40 @@ class DatabaseTokenStorage implements TokenStorageInterface
 
     public function blacklist(string $jti, int $expireTime): bool
     {
+        if ($this->insert($jti, $expireTime)) {
+            return true;
+        }
+
+        // 主键冲突：令牌已在黑名单中，只更新过期时间，保证幂等
+        try {
+            $update = $this->prepare("UPDATE {$this->tableName} SET expire_time = ? WHERE jti = ?");
+            if (!$update->execute([$expireTime, $jti])) {
+                throw JWTException::storageError('Database operation failed: ' . $this->pdoError());
+            }
+
+            return true;
+        } catch (PDOException $e) {
+            throw JWTException::storageError('Database operation failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 原子领取：依赖主键唯一索引，INSERT 成功即赢得领取权。
+     */
+    public function claim(string $jti, int $expireTime): bool
+    {
+        if ($expireTime <= time()) {
+            return false;
+        }
+
+        return $this->insert($jti, $expireTime);
+    }
+
+    /**
+     * INSERT 一条黑名单记录；主键冲突返回 false，其他错误抛出。
+     */
+    private function insert(string $jti, int $expireTime): bool
+    {
         try {
             $stmt = $this->prepare("INSERT INTO {$this->tableName} (jti, expire_time) VALUES (?, ?)");
 
@@ -78,13 +112,7 @@ class DatabaseTokenStorage implements TokenStorageInterface
                 throw JWTException::storageError('Database operation failed: ' . $this->pdoError());
             }
 
-            // 主键冲突：令牌已在黑名单中，只更新过期时间，保证幂等
-            $update = $this->prepare("UPDATE {$this->tableName} SET expire_time = ? WHERE jti = ?");
-            if (!$update->execute([$expireTime, $jti])) {
-                throw JWTException::storageError('Database operation failed: ' . $this->pdoError());
-            }
-
-            return true;
+            return false;
         } catch (PDOException $e) {
             throw JWTException::storageError('Database operation failed: ' . $e->getMessage());
         }

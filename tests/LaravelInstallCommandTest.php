@@ -74,12 +74,13 @@ class LaravelInstallCommandTest extends TestCase
         $this->assertMatchesRegularExpression('/JWT_SECRET_KEY=[0-9a-f]{64}/', $output);
     }
 
-    public function testGeneratedSecretIsPrintedToOutput(): void
+    public function testGeneratedSecretIsNotPrintedToOutput(): void
     {
         file_put_contents($this->baseDir . '/.env', "APP_KEY=base64:abc\n");
         $command = new InstallCommand();
         $command->handle();
         $output = implode("\n", $GLOBALS['__jwt_fw']['outputs']);
-        $this->assertMatchesRegularExpression('/JWT_SECRET_KEY: [0-9a-f]{64}/', $output);
+        // 密钥已写入 .env，不再回显到日志
+        $this->assertStringNotContainsString('JWT_SECRET_KEY:', $output);
     }
 }

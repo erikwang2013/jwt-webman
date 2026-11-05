@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Erikwang2013\Jwt;
 
-class FileTokenStorage implements TokenStorageInterface
+class FileTokenStorage implements TokenStorageInterface, AtomicTokenStorageInterface
 {
     private $storagePath;
     private $gcProbability = 0.1;
@@ -21,11 +21,21 @@ class FileTokenStorage implements TokenStorageInterface
     {
         $this->storagePath = $storagePath ?? sys_get_temp_dir() . '/jwt_blacklist';
 
+        // 共享临时目录可能被同机用户预先占位；不跟随符号链接，并拒绝全局可写目录
+        if (is_link($this->storagePath)) {
+            throw JWTException::storageError("Storage directory must not be a symlink: {$this->storagePath}");
+        }
 
         if (!is_dir($this->storagePath)) {
-            if (!mkdir($this->storagePath, 0700, true)) {
+            // mkdir 可能因并发创建失败，失败后复查一次
+            if (!@mkdir($this->storagePath, 0700, true) && !is_dir($this->storagePath)) {
                 throw JWTException::storageError("Cannot create storage directory: {$this->storagePath}");
             }
+        }
+
+        $perms = @fileperms($this->storagePath);
+        if ($perms !== false && ($perms & 0002)) {
+            throw JWTException::storageError("Storage directory must not be world-writable: {$this->storagePath}");
         }
 
         // 检查目录是否可写
@@ -54,6 +64,11 @@ class FileTokenStorage implements TokenStorageInterface
         $tmpFile = $filePath . '.tmp.' . bin2hex(random_bytes(4));
         $result  = file_put_contents($tmpFile, json_encode($data), LOCK_EX);
 
+        // 目录是 0700，但文件默认跟随 umask（常见 0644）；显式收紧，避免同主机其他用户读到 jti
+        if ($result !== false) {
+            @chmod($tmpFile, 0600);
+        }
+
         if ($result === false || !rename($tmpFile, $filePath)) {
             @unlink($tmpFile);
             throw JWTException::storageError("Failed to write blacklist file: {$filePath}");
@@ -64,20 +79,69 @@ class FileTokenStorage implements TokenStorageInterface
         return true;
     }
 
+    /**
+     * 原子领取：fopen('x') 以 O_EXCL 创建，已存在说明令牌已被使用/拉黑。
+     */
+    public function claim(string $jti, int $expireTime): bool
+    {
+        $now = time();
+        if ($expireTime <= $now) {
+            return false;
+        }
+
+        $filePath = $this->getFilePath($jti);
+        $data = json_encode([
+            'jti' => $jti,
+            'expire_time' => $expireTime,
+            'created_at' => $now,
+        ]);
+        if ($data === false) {
+            throw JWTException::storageError('Failed to encode blacklist entry');
+        }
+
+        $handle = @fopen($filePath, 'x');
+        if ($handle === false) {
+            // 已存在说明令牌已被使用/拉黑；其他失败（权限、磁盘）按存储故障处理
+            if (file_exists($filePath)) {
+                return false;
+            }
+            throw JWTException::storageError("Failed to create blacklist file: {$filePath}");
+        }
+
+        $written = fwrite($handle, $data);
+        fclose($handle);
+
+        if ($written !== strlen($data)) {
+            @unlink($filePath);
+            throw JWTException::storageError("Failed to write blacklist file: {$filePath}");
+        }
+
+        @chmod($filePath, 0600);
+        $this->garbageCollection();
+
+        return true;
+    }
+
     public function isBlacklisted(string $jti): bool
     {
         $filePath = $this->getFilePath($jti);
         $content  = @file_get_contents($filePath);
         if ($content === false) {
+            // 不存在 = 未拉黑；存在但读不了 = 存储故障，交给 fail_open 策略处理
+            if (file_exists($filePath)) {
+                throw JWTException::storageError("Failed to read blacklist file: {$filePath}");
+            }
             return false;
         }
 
         $data = json_decode($content, true);
-        if (!$data) {
-            return false;
+        // 写入是原子 rename，读到损坏记录说明文件被篡改或磁盘异常；
+        // 静默当作"未拉黑"会绕过 fail-closed 策略
+        if (!is_array($data) || !is_numeric($data['expire_time'] ?? null)) {
+            throw JWTException::storageError("Corrupted blacklist file: {$filePath}");
         }
 
-        if (time() > ($data['expire_time'] ?? 0)) {
+        if (time() > (int) $data['expire_time']) {
             $this->deleteExpiredFile($filePath);
             return false;
         }

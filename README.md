@@ -46,6 +46,7 @@ jwt-webman/
 │   ├── JWTFactory.php               核心：工厂，按配置/配置文件组装内核与存储
 │   ├── Config.php                   核心：框架无关的配置容器与 PHP 配置文件加载
 │   ├── TokenStorageInterface.php    核心：黑名单存储抽象接口
+│   ├── AtomicTokenStorageInterface.php 存储：可选的原子领取能力（刷新令牌轮换）
 │   ├── JWTException.php             核心：异常层级（配置 / 无效 / 过期 / 黑名单 / 存储）
 │   ├── MiddlewareSupport.php        核心：中间件共用的 except 白名单匹配
 │   ├── Mascot.php                   宠物：横幅 banner()、形态列表 forms()、矢量形象 svg()/form()
@@ -63,7 +64,7 @@ jwt-webman/
 │   ├── Yii2/                        接入层：Component · AuthMethod 过滤器 · Identity · InstallController
 │   ├── Yii3/                        接入层：PSR-15 Middleware · InstallCommand · config-plugin 配置
 │   └── config/                      随包分发的各框架默认配置
-├── tests/                           276 个用例：核心、七种接入、存储驱动、签名安全
+├── tests/                           299 个用例：核心、七种接入、存储驱动、签名安全
 │   └── stubs/                       六框架最小化替身，无需安装框架即可跑测试
 ├── docs/                            文档与图形资源
 │   ├── pet.svg                      项目宠物「钥匙小卫 Kee」（柴犬门卫）
@@ -97,7 +98,7 @@ jwt-webman/
 
 ![令牌生命周期图：七个阶段与状态流转](./docs/lifecycle.svg)
 
-一枚令牌从签发到销毁共七个阶段：**签发 → 下发 → 校验 → 放行 / 拒绝 → 刷新 → 拉黑 → 过期与清理**。其中第 3、4 步由中间件（原生 PHP 下是 `Native\Guard`）自动完成，其余步骤由业务代码按需调用。刷新采用轮换策略——旧 `jti` 在换发新令牌的同时进入黑名单，因此同一枚刷新令牌不会被重复使用；新令牌的有效期默认取 `refresh_expire`。
+一枚令牌从签发到销毁共七个阶段：**签发 → 下发 → 校验 → 放行 / 拒绝 → 刷新 → 拉黑 → 过期与清理**。其中第 3、4 步由中间件（原生 PHP 下是 `Native\Guard`）自动完成，其余步骤由业务代码按需调用。刷新采用轮换策略——旧 `jti` 在换发新令牌的同时进入黑名单，因此同一枚刷新令牌不会被重复使用；新令牌的有效期默认取 `refresh_expire`。内置四种存储都实现了原子领取（file `O_EXCL`、Redis `SET NX`、Memcached `add`、数据库唯一索引），并发提交同一刷新令牌时只有一个请求能换到新令牌；自定义存储未实现 `AtomicTokenStorageInterface` 时退回旧的先查后写语义。
 
 ## 功能特性
 
@@ -114,6 +115,8 @@ jwt-webman/
 ```sh
 composer require erikwang2013/jwt-webman
 ```
+
+> 各框架的 `jwt:install` 命令重复执行时会重新生成并覆盖 `JWT_SECRET_KEY`，已签发的令牌会立即全部失效；生产环境轮换密钥前请先评估。
 
 ## JwtWrapper 便捷封装
 
@@ -669,7 +672,15 @@ return [
 
 `database` 驱动默认自动建表；数据库账号没有 DDL 权限时把 `storage.auto_create_table` 设为 `false`，由迁移脚本预先建表。
 
+> `file` 驱动默认写入系统临时目录，容器重建或主机重启后撤销记录可能丢失。生产环境请把 `storage.path` 指到应用可持久化的私有目录；该目录不能是符号链接，也不能全局可写（`0777`），否则构造时直接报 `STORAGE_ERROR`。
+
 ## 注意事项
+
+### 生产环境建议绑定 iss / aud
+
+`issuer` / `audience` 默认为空，此时 `decode()` 不校验这两个声明——只要签名密钥相同，其他系统签发的令牌也会被接受。生产环境请在配置中设置 `JWT_ISSUER` / `JWT_AUDIENCE`（或直接写配置数组），把令牌限定在本应用内。
+
+`decode()` 要求令牌带 `exp`：无过期时间的令牌会被拒绝（否则它永不过期，黑名单也无法回收）。`refresh()` 还额外要求刷新令牌带 `jti`，以便原子轮换。
 
 ### 刷新令牌不能当访问令牌用
 
@@ -690,7 +701,7 @@ $payload = $jwt->decode($accessToken, false);   // 默认行为
 
 ### 存储故障与 fail_open
 
-`decode()` 查询黑名单时若存储抛错，默认向上抛出 `JWTException`（`STORAGE_ERROR`），中间件据此返回 401 —— 这是刻意选择的 fail-closed：撤销信息不可信时不放行。更看重可用性的业务可以显式打开 `storage.fail_open`，此时故障期间签名有效的令牌会被放行，并记录 error 日志。`database` 驱动在 PDO 静默错误模式（`ERRMODE_SILENT`，PDO 默认值）下同样会抛出，不会静默放行。
+`decode()` 查询黑名单时若存储抛错，默认向上抛出 `JWTException`（`STORAGE_ERROR`），中间件据此返回 401 —— 这是刻意选择的 fail-closed：撤销信息不可信时不放行。更看重可用性的业务可以显式打开 `storage.fail_open`，此时故障期间签名有效的令牌会被放行，并记录 error 日志。`database` 驱动在 PDO 静默错误模式（`ERRMODE_SILENT`，PDO 默认值）下同样会抛出，不会静默放行。刷新令牌的原子领取失败一律按「已使用」拒绝，不受 `fail_open` 影响——否则并发下可能放行两次刷新。
 
 ### 刷新令牌的有效期
 

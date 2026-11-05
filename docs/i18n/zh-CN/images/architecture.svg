@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 960 720" role="img" aria-labelledby="archTitle archDesc"
-     font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+     font-family="'Noto Sans SC', 'Source Han Sans SC', 'Noto Sans CJK SC', 'WenQuanYi Micro Hei', sans-serif">
   <title id="archTitle">erikwang2013/jwt-webman 架构设计</title>
   <desc id="archDesc">四层架构：接入层（原生 PHP Guard 与 webman / Laravel / ThinkPHP / Hyperf / Yii2 / Yii3 六框架适配）、框架无关核心层（JWT / JWTFactory / JwtWrapper / 支撑组件）、可插拔存储层（TokenStorageInterface + RetryTokenStorage 装饰器 + redis / database / file / memcached 四驱动）、底层依赖（firebase/php-jwt 与 PSR-3 日志）。</desc>
   <defs>

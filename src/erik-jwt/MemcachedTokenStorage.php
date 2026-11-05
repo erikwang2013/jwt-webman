@@ -15,7 +15,7 @@ namespace Erikwang2013\Jwt;
 use Memcached;
 use Exception;
 
-class MemcachedTokenStorage implements TokenStorageInterface
+class MemcachedTokenStorage implements TokenStorageInterface, AtomicTokenStorageInterface
 {
     private $memcached;
     private $prefix;
@@ -47,6 +47,41 @@ class MemcachedTokenStorage implements TokenStorageInterface
                 throw JWTException::storageError('Memcached error: ' . $this->memcached->getResultMessage());
             }
             return true;
+        } catch (JWTException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw JWTException::storageError('Memcached operation failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 原子领取：Memcached::add() 仅在键不存在时写入。
+     */
+    public function claim(string $jti, int $expireTime): bool
+    {
+        $now = time();
+        $ttl = $expireTime - $now;
+        if ($ttl <= 0) {
+            return false;
+        }
+
+        // Memcached treats TTLs over 30 days as absolute Unix timestamps
+        if ($ttl > 2592000) {
+            $ttl += $now;
+        }
+
+        try {
+            $key = $this->key($jti);
+            if ($this->memcached->add($key, '1', $ttl)) {
+                return true;
+            }
+
+            $code = $this->memcached->getResultCode();
+            if ($code === \Memcached::RES_DATA_EXISTS || $code === \Memcached::RES_NOTSTORED) {
+                return false;
+            }
+
+            throw JWTException::storageError('Memcached error: ' . $this->memcached->getResultMessage());
         } catch (JWTException $e) {
             throw $e;
         } catch (Exception $e) {

@@ -51,8 +51,8 @@ class InstallController extends Controller
             return ExitCode::OK;
         }
 
+        // 成功写入 .env 后不再回显密钥，避免进入 CI / 部署日志
         $this->stdout("JWT plugin installed successfully!\n", Console::FG_GREEN);
-        $this->stdout("JWT_SECRET_KEY: {$secretKey}\n", Console::FG_GREEN);
 
         return ExitCode::OK;
     }

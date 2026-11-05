@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Erikwang2013\Jwt\Tests;
 use Erikwang2013\Jwt\FileTokenStorage;
+use Erikwang2013\Jwt\JWTException;
 use PHPUnit\Framework\TestCase;
 
 class FileTokenStorageTest extends TestCase
@@ -37,10 +38,81 @@ class FileTokenStorageTest extends TestCase
         $this->assertTrue($s->blacklist($jti, time() + 3600));
         $this->assertTrue($s->isBlacklisted($jti));
     }
+    public function testBlacklistFileIsOwnerOnly(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('POSIX file permissions are not available on Windows');
+        }
+        $s = new FileTokenStorage($this->tempDir);
+        $jti = bin2hex(random_bytes(16));
+        $s->blacklist($jti, time() + 3600);
+
+        $this->assertSame(0600, fileperms("{$this->tempDir}/{$jti}.json") & 0777);
+    }
     public function testNotBlacklisted(): void
     {
         $s = new FileTokenStorage($this->tempDir);
         $this->assertFalse($s->isBlacklisted('abcdef0123456789abcdef0123456789'));
+    }
+    public function testCorruptRecordFailsClosed(): void
+    {
+        $s = new FileTokenStorage($this->tempDir);
+        $jti = bin2hex(random_bytes(16));
+        file_put_contents("{$this->tempDir}/{$jti}.json", '{not-json');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::STORAGE_ERROR);
+        $s->isBlacklisted($jti);
+    }
+    public function testClaimIsAtomic(): void
+    {
+        $s = new FileTokenStorage($this->tempDir);
+        $jti = bin2hex(random_bytes(16));
+
+        $this->assertTrue($s->claim($jti, time() + 3600));
+        $this->assertFalse($s->claim($jti, time() + 3600));
+        $this->assertTrue($s->isBlacklisted($jti));
+    }
+    public function testClaimRejectsExpiredEntry(): void
+    {
+        $s = new FileTokenStorage($this->tempDir);
+        $this->assertFalse($s->claim(bin2hex(random_bytes(16)), time() - 1));
+    }
+    public function testSymlinkStoragePathIsRejected(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\' || !function_exists('symlink')) {
+            $this->markTestSkipped('symlink is not available');
+        }
+        $target = $this->tempDir . '_target';
+        $link   = $this->tempDir . '_link';
+        mkdir($target, 0700, true);
+        symlink($target, $link);
+
+        try {
+            $this->expectException(JWTException::class);
+            $this->expectExceptionCode(JWTException::STORAGE_ERROR);
+            new FileTokenStorage($link);
+        } finally {
+            @unlink($link);
+            @rmdir($target);
+        }
+    }
+    public function testWorldWritableStoragePathIsRejected(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('POSIX file permissions are not available on Windows');
+        }
+        $dir = $this->tempDir . '_ww';
+        mkdir($dir, 0777, true);
+        chmod($dir, 0777);
+
+        try {
+            $this->expectException(JWTException::class);
+            $this->expectExceptionCode(JWTException::STORAGE_ERROR);
+            new FileTokenStorage($dir);
+        } finally {
+            @rmdir($dir);
+        }
     }
     public function testExpiredTokenNotBlacklisted(): void
     {

@@ -15,6 +15,11 @@ class RedisTokenStorageTest extends TestCase
             public $existsRaw;
             public $setexResult = true;
             public $setexCalls = 0;
+            public $setnxResult = true;
+            public $setnxCalls = 0;
+            public $expireCalls = 0;
+            public $lastSetnxKey;
+            public $lastExpireTtl;
             public $pingCalls = 0;
             public $closeCalls = 0;
             public $lastSetexKey;
@@ -46,6 +51,20 @@ class RedisTokenStorageTest extends TestCase
                 return $this->existsRaw !== null ? $this->existsRaw : $this->existsResult;
             }
 
+            public function setnx($key, $value)
+            {
+                $this->setnxCalls++;
+                $this->lastSetnxKey = $key;
+                return $this->setnxResult;
+            }
+
+            public function expire($key, $ttl)
+            {
+                $this->expireCalls++;
+                $this->lastExpireTtl = $ttl;
+                return true;
+            }
+
             public function close()
             {
                 $this->closeCalls++;
@@ -68,6 +87,36 @@ class RedisTokenStorageTest extends TestCase
         $storage = new RedisTokenStorage(fn () => $redis);
         $this->assertTrue($storage->blacklist('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600));
         $this->assertSame(1, $redis->setexCalls);
+    }
+
+    public function testClaimUsesSetnxAndExpire(): void
+    {
+        $redis = $this->makeRedis('PONG');
+        $storage = new RedisTokenStorage(fn () => $redis);
+
+        $this->assertTrue($storage->claim('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600));
+        $this->assertSame(1, $redis->setnxCalls);
+        $this->assertSame(1, $redis->expireCalls);
+        $this->assertSame(3600, $redis->lastExpireTtl);
+    }
+
+    public function testClaimLosesWhenKeyExists(): void
+    {
+        $redis = $this->makeRedis('PONG');
+        $redis->setnxResult = false;
+        $storage = new RedisTokenStorage(fn () => $redis);
+
+        $this->assertFalse($storage->claim('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600));
+        $this->assertSame(0, $redis->expireCalls);
+    }
+
+    public function testClaimRejectsExpiredEntry(): void
+    {
+        $redis = $this->makeRedis('PONG');
+        $storage = new RedisTokenStorage(fn () => $redis);
+
+        $this->assertFalse($storage->claim('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() - 1));
+        $this->assertSame(0, $redis->setnxCalls);
     }
 
     public function testIsBlacklistedTrue(): void

@@ -51,7 +51,7 @@ class Install
             if ($pos = strrpos($dest, '/')) {
                 $parent_dir = base_path().'/'.substr($dest, 0, $pos);
                 if (!is_dir($parent_dir)) {
-                    mkdir($parent_dir, 0777, true);
+                    mkdir($parent_dir, 0755, true);
                 }
             }
             copy_dir(__DIR__ . "/$source", base_path()."/$dest");

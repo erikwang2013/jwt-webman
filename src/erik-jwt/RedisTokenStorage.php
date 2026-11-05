@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Erikwang2013\Jwt;
 
-class RedisTokenStorage implements TokenStorageInterface
+class RedisTokenStorage implements TokenStorageInterface, AtomicTokenStorageInterface
 {
     private $prefix;
     private $redisResolver;
@@ -64,6 +64,35 @@ class RedisTokenStorage implements TokenStorageInterface
                 throw $e;
             }
             throw JWTException::storageError('Redis blacklist operation failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 原子领取：SETNX 成功即赢得领取权，再补 TTL。
+     *
+     * 不用 SET NX EX 是为了兼容 phpredis / Predis / yii2-redis 的公共子集；
+     * 万一 expire 失败，键会永久保留 —— 这是 fail-safe（令牌永久作废），不会放行。
+     */
+    public function claim(string $jti, int $expireTime): bool
+    {
+        $ttl = $expireTime - time();
+        if ($ttl <= 0) {
+            return false;
+        }
+
+        $key = $this->key($jti);
+        try {
+            if (!$this->redis()->setnx($key, '1')) {
+                return false;
+            }
+            $this->redis()->expire($key, $ttl);
+            return true;
+        } catch (\Throwable $e) {
+            $this->redis = null;
+            if ($e instanceof JWTException) {
+                throw $e;
+            }
+            throw JWTException::storageError('Redis claim operation failed: ' . $e->getMessage());
         }
     }
 

@@ -1,5 +1,7 @@
 # JWT Webman 插件单元测试报告
 
+> 2026-11-05 更新：新增原子领取与安全加固用例，当前为 299 tests / 632 assertions（9 skipped）。
+
 - 日期：2026-10-19（在 2026-09-29 报告基础上复跑）
 - 运行环境：PHP 8.5.6 / PHPUnit 9.6.35
 - 运行命令：`vendor/bin/phpunit`（CI 使用 `composer test`）

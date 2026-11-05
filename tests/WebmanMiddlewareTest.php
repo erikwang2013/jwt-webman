@@ -66,6 +66,13 @@ class WebmanMiddlewareTest extends TestCase
         $this->assertSame('next-result', $result->rawBody());
     }
 
+    public function testExceptDoesNotMatchTrailingNewline(): void
+    {
+        // $ 默认也会匹配末尾换行符，必须用 D 修饰符避免 "login\n" 命中白名单
+        $this->assertFalse(Middleware::matchesExcept(['login'], "login\n"));
+        $this->assertTrue(Middleware::matchesExcept(['login'], 'login'));
+    }
+
     public function testNoTokenReturns401(): void
     {
         $request = new Request('private');

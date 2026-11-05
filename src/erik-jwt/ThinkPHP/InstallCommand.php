@@ -46,8 +46,8 @@ class InstallCommand extends Command
             return 0;
         }
 
+        // 成功写入 .env 后不再回显密钥，避免进入 CI / 部署日志
         $output->info('JWT plugin installed successfully!');
-        $output->info("JWT_SECRET_KEY: {$secretKey}");
 
         return 0;
     }

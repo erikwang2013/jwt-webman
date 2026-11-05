@@ -20,9 +20,10 @@ trait MiddlewareSupport
         $path = trim($path, '/');
         foreach ($except as $pattern) {
             try {
-                // URL-style entries like "/api/login" match the slash-stripped request path
+                // URL-style entries like "/api/login" match the slash-stripped request path.
+                // D 让 $ 只匹配字符串末尾，避免 "login\n" 这类尾部换行路径被当成命中
                 $pattern = trim($pattern, '/');
-                if (preg_match('#^' . $pattern . '$#', $path)) {
+                if (preg_match('#^' . $pattern . '$#D', $path)) {
                     return true;
                 }
             } catch (\Throwable $e) {

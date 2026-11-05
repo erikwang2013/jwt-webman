@@ -35,9 +35,24 @@ class JWT
         array $config,
         ?LoggerInterface $logger = null
     ) {
+        $secretKey = $config['secret_key'] ?? '';
+        $algorithm = $config['algorithm'] ?? 'HS256';
+
+        // firebase/php-jwt v7 rejects keys shorter than 32 bytes. 先校验类型，
+        // 否则数组/对象配置会让 strlen() 抛 TypeError，变成 500 而不是配置错误
+        if (!is_string($secretKey) || strlen($secretKey) < 32) {
+            throw JWTException::configError('Secret key must be at least 32 characters (256 bits)');
+        }
+
+        // 算法拼错时 firebase 会在 encode 抛 DomainException、在 decode 把合法令牌全判为无效，
+        // 表现成"到处 401"，不如启动即报配置错误
+        if (!is_string($algorithm) || !isset(FirebaseJWT::$supported_algs[$algorithm])) {
+            throw JWTException::configError('Unsupported algorithm: ' . (is_string($algorithm) ? $algorithm : gettype($algorithm)));
+        }
+
         $this->config       = $config;
-        $this->secretKey    = $config['secret_key'] ?? '';
-        $this->algorithm    = $config['algorithm'] ?? 'HS256';
+        $this->secretKey    = $secretKey;
+        $this->algorithm    = $algorithm;
         $this->issuer       = $config['issuer'] ?? '';
         $this->audience     = $config['audience'] ?? '';
         $this->leeway       = (int)($config['leeway'] ?? 0);
@@ -45,17 +60,6 @@ class JWT
         $this->logger       = $logger ?? new NullLogger();
         // 黑名单存储故障时的策略：false（默认）拒绝所有令牌，true 放行并记 error 日志
         $this->failOpen     = (bool) ($config['storage']['fail_open'] ?? false);
-
-        // firebase/php-jwt v7 rejects keys shorter than 32 bytes
-        if (strlen($this->secretKey) < 32) {
-            throw JWTException::configError('Secret key must be at least 32 characters (256 bits)');
-        }
-
-        // 算法拼错时 firebase 会在 encode 抛 DomainException、在 decode 把合法令牌全判为无效，
-        // 表现成"到处 401"，不如启动即报配置错误
-        if (!isset(FirebaseJWT::$supported_algs[$this->algorithm])) {
-            throw JWTException::configError('Unsupported algorithm: ' . $this->algorithm);
-        }
     }
 
     /**
@@ -93,21 +97,26 @@ class JWT
      */
     public function decode(string $token, bool $allowRefresh = false): array
     {
-        // FirebaseJWT::$leeway is a global static — restore it or concurrent JWT instances clash
-        $previousLeeway = FirebaseJWT::$leeway;
-        try {
-            FirebaseJWT::$leeway = $this->leeway;
-            return $this->decodeWithLeeway($token, $allowRefresh);
-        } finally {
-            FirebaseJWT::$leeway = $previousLeeway;
-        }
+        return $this->decodeWithLeeway($token, $allowRefresh);
     }
 
     private function decodeWithLeeway(string $token, bool $allowRefresh = false): array
     {
         try {
-            $decoded = FirebaseJWT::decode($token, new Key($this->secretKey, $this->algorithm));
+            // FirebaseJWT::$leeway is a global static. 只在纯计算的签名校验期间改它，
+            // 黑名单查询含存储 I/O（协程可在此让出），不能把全局窗口拉长到那一步
+            $previousLeeway = FirebaseJWT::$leeway;
+            try {
+                FirebaseJWT::$leeway = $this->leeway;
+                $decoded = FirebaseJWT::decode($token, new Key($this->secretKey, $this->algorithm));
+            } finally {
+                FirebaseJWT::$leeway = $previousLeeway;
+            }
             $payload = (array) $decoded;
+            // 无 exp 的令牌永不过期，也无法被黑名单回收；本库签发的令牌始终带 exp
+            if (!isset($payload['exp'])) {
+                throw JWTException::invalid('Token must contain exp');
+            }
             if ($this->issuer !== '' && ($payload['iss'] ?? null) !== $this->issuer) {
                 throw JWTException::invalid('Invalid issuer');
             }
@@ -118,8 +127,15 @@ class JWT
                 throw JWTException::invalid('Refresh token cannot be used as an access token');
             }
 
-            if (isset($payload['jti']) && $this->isBlacklistedJti($payload['jti'])) {
-                throw JWTException::blacklisted();
+            if (isset($payload['jti'])) {
+                // 签名合法但 jti 不是字符串（如对接其他签发方）时不能把数组传给存储层，
+                // 否则 TypeError 会绕过下面的 JWTException 处理变成 500
+                if (!is_string($payload['jti'])) {
+                    throw JWTException::invalid('Invalid jti claim');
+                }
+                if ($this->isBlacklistedJti($payload['jti'])) {
+                    throw JWTException::blacklisted();
+                }
             }
 
             return $payload;
@@ -129,7 +145,9 @@ class JWT
         } catch (ExpiredException $e) {
             $this->logger->info($e->getMessage());
             throw JWTException::expired();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // 令牌字段类型异常（如 kid 为数组）会让 firebase 抛 TypeError；
+            // 这是输入问题，应返回 401 而不是 500
             $this->logger->error($e->getMessage());
             throw JWTException::invalid($e->getMessage());
         }
@@ -186,9 +204,26 @@ class JWT
             throw JWTException::invalid('Only refresh tokens can be refreshed');
         }
 
-        // firebase v7 允许不带 exp 的令牌，缺失时不能直接当 int 用
-        $oldExp = (int) ($payload['exp'] ?? 0);
-        if (isset($payload['jti']) && $oldExp > time()) {
+        // 没有 jti / exp 的刷新令牌无法轮换、也无法回收，直接拒绝
+        if (!is_string($payload['jti'] ?? null) || $payload['jti'] === '') {
+            throw JWTException::invalid('Refresh token must contain jti');
+        }
+        if (!is_numeric($payload['exp'] ?? null)) {
+            throw JWTException::invalid('Refresh token must contain exp');
+        }
+
+        $oldExp = (int) $payload['exp'];
+        if ($oldExp <= time()) {
+            throw JWTException::expired();
+        }
+
+        if ($this->tokenStorage instanceof AtomicTokenStorageInterface) {
+            // 原子领取：并发提交同一刷新令牌时只有一个请求能赢
+            if (!$this->tokenStorage->claim($payload['jti'], $oldExp)) {
+                throw JWTException::invalid('Refresh token has already been used');
+            }
+        } else {
+            // 自定义存储不支持原子领取，退回旧的先查后写（并发下不保证一次性）
             $this->tokenStorage->blacklist($payload['jti'], $oldExp);
         }
 
@@ -226,8 +261,8 @@ class JWT
             ) {
                 try {
                     $payload = $this->getPayloadWithoutValidation($token);
-                    if (isset($payload['jti']) && isset($payload['exp'])) {
-                        return $this->tokenStorage->blacklist($payload['jti'], $payload['exp']);
+                    if (isset($payload['jti']) && is_numeric($payload['exp'] ?? null)) {
+                        return $this->tokenStorage->blacklist($payload['jti'], (int) $payload['exp']);
                     }
                 } catch (JWTException $e) {
                     if ($e->getCode() === JWTException::STORAGE_ERROR) {
@@ -247,7 +282,8 @@ class JWT
     /**
      * 检查令牌是否在黑名单中
      *
-     * 只按 jti 查黑名单，不验证签名（单次存储读取）。安全关键的校验路径请先 decode()。
+     * 只按 jti 查黑名单，不验证签名（单次存储读取）。安全关键的校验路径请先 decode()；
+     * 不要用本方法单独做鉴权判断——伪造的未签名令牌同样会走到这里。
      */
     public function isBlacklisted(string $token): bool
     {

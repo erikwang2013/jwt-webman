@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace Erikwang2013\Jwt\Tests;
+use Erikwang2013\Jwt\AtomicTokenStorageInterface;
 use Erikwang2013\Jwt\JWTException;
 use Erikwang2013\Jwt\RetryTokenStorage;
 use Erikwang2013\Jwt\TokenStorageInterface;
@@ -118,5 +119,41 @@ class RetryTokenStorageTest extends TestCase
         $storage = new RetryTokenStorage($inner, 3, 10);
         $this->assertTrue($storage->cleanup());
         $this->assertSame(2, $inner->calls);
+    }
+
+    public function testClaimDelegatesToAtomicInnerStorage(): void
+    {
+        $inner = new class implements TokenStorageInterface, AtomicTokenStorageInterface {
+            public $claimCalls = 0;
+            public function blacklist(string $jti, int $expireTime): bool { return true; }
+            public function isBlacklisted(string $jti): bool { return false; }
+            public function cleanup(): bool { return true; }
+            public function claim(string $jti, int $expireTime): bool {
+                $this->claimCalls++;
+                return false;
+            }
+        };
+        $storage = new RetryTokenStorage($inner, 3, 10);
+        $this->assertFalse($storage->claim('test', time() + 3600));
+        $this->assertSame(1, $inner->claimCalls);
+    }
+
+    public function testClaimFallsBackForNonAtomicInnerStorage(): void
+    {
+        $inner = new class implements TokenStorageInterface {
+            public $blacklisted = false;
+            public $blacklistCalls = 0;
+            public function blacklist(string $jti, int $expireTime): bool { $this->blacklistCalls++; return true; }
+            public function isBlacklisted(string $jti): bool { return $this->blacklisted; }
+            public function cleanup(): bool { return true; }
+        };
+        $storage = new RetryTokenStorage($inner, 3, 10);
+
+        $this->assertTrue($storage->claim('test', time() + 3600));
+        $this->assertSame(1, $inner->blacklistCalls);
+
+        $inner->blacklisted = true;
+        $this->assertFalse($storage->claim('test', time() + 3600));
+        $this->assertSame(1, $inner->blacklistCalls);
     }
 }

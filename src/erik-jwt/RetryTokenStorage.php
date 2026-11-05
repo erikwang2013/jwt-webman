@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Erikwang2013\Jwt;
 
-class RetryTokenStorage implements TokenStorageInterface
+class RetryTokenStorage implements TokenStorageInterface, AtomicTokenStorageInterface
 {
     private $storage;
     private $maxRetries;
@@ -40,6 +40,23 @@ class RetryTokenStorage implements TokenStorageInterface
         return $this->retry(function () use ($jti) {
             return $this->storage->isBlacklisted($jti);
         }, 'isBlacklisted');
+    }
+
+    public function claim(string $jti, int $expireTime): bool
+    {
+        // 内置存储支持原子领取；自定义存储退化为旧的先查后写（并发下不保证一次性）
+        if ($this->storage instanceof AtomicTokenStorageInterface) {
+            return $this->retry(function () use ($jti, $expireTime) {
+                return $this->storage->claim($jti, $expireTime);
+            }, 'claim');
+        }
+
+        return $this->retry(function () use ($jti, $expireTime) {
+            if ($this->storage->isBlacklisted($jti)) {
+                return false;
+            }
+            return $this->storage->blacklist($jti, $expireTime);
+        }, 'claim');
     }
 
     public function cleanup(): bool

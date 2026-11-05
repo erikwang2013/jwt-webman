@@ -29,6 +29,27 @@ class DatabaseTokenStorageTest extends TestCase
         $this->assertFalse($this->storage->isBlacklisted('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6'));
     }
 
+    public function testClaimIsAtomicAndDoesNotExtendExpiry(): void
+    {
+        $jti = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6';
+        $firstExpire = time() + 3600;
+
+        $this->assertTrue($this->storage->claim($jti, $firstExpire));
+        $this->assertFalse($this->storage->claim($jti, time() + 7200));
+        $this->assertTrue($this->storage->isBlacklisted($jti));
+
+        $stmt = $this->pdo->prepare('SELECT expire_time FROM jwt_blacklist WHERE jti = ?');
+        $stmt->execute([$jti]);
+        $this->assertSame($firstExpire, (int) $stmt->fetchColumn());
+    }
+
+    public function testClaimRejectsExpiredEntry(): void
+    {
+        $this->assertFalse(
+            $this->storage->claim('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() - 1)
+        );
+    }
+
     public function testDuplicateBlacklistFallsBackToUpdate(): void
     {
         $jti = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6';

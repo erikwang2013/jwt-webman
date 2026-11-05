@@ -15,7 +15,8 @@ use Erikwang2013\Jwt\JWTException;
 
 // Framework-agnostic example
 $config = [
-    'secret_key'     => 'test-secret-key-at-least-16-chars',
+    // 示例每次运行生成临时密钥；生产环境请从环境变量/密钥管理服务读取并持久化
+    'secret_key'     => bin2hex(random_bytes(32)),
     'algorithm'      => 'HS256',
     'issuer'         => 'test-app',
     'audience'       => 'test-users',

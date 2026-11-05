@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace Erikwang2013\Jwt\Tests;
+use Erikwang2013\Jwt\AtomicTokenStorageInterface;
 use Erikwang2013\Jwt\JWT;
 use Erikwang2013\Jwt\JWTException;
 use Erikwang2013\Jwt\FileTokenStorage;
@@ -185,6 +186,26 @@ class JWTTest extends TestCase
         new JWT($config);
     }
 
+    public function testNonStringSecretKeyFailsAsConfigError(): void
+    {
+        $config = $this->validConfig;
+        $config['secret_key'] = ['not-a-string'];
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::CONFIG_ERROR);
+        new JWT($config);
+    }
+
+    public function testNonStringAlgorithmFailsAsConfigError(): void
+    {
+        $config = $this->validConfig;
+        $config['algorithm'] = ['HS256'];
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::CONFIG_ERROR);
+        new JWT($config);
+    }
+
     public function testForgedNonStringJtiDoesNotCauseFatalError(): void
     {
         $jwt = new JWT($this->validConfig);
@@ -195,6 +216,38 @@ class JWTTest extends TestCase
 
         $this->assertFalse($jwt->isBlacklisted($forged));
         $this->assertSame([], array_intersect_key($jwt->getPayloadWithoutValidation($forged), ['jti' => null]));
+    }
+
+    public function testSignedNonStringJtiIsRejectedAsInvalid(): void
+    {
+        $jwt = new JWT($this->validConfig);
+        $token = FirebaseJWT::encode([
+            'uid' => 1,
+            'iss' => 'test-issuer',
+            'aud' => 'test-audience',
+            'exp' => time() + 60,
+            'jti' => ['a'],
+        ], $this->validConfig['secret_key'], 'HS256');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::TOKEN_INVALID);
+        $jwt->decode($token);
+    }
+
+    public function testSignedNonStringKidIsRejectedAsInvalid(): void
+    {
+        $jwt = new JWT($this->validConfig);
+        $token = FirebaseJWT::encode([
+            'uid' => 1,
+            'iss' => 'test-issuer',
+            'aud' => 'test-audience',
+            'exp' => time() + 60,
+        ], $this->validConfig['secret_key'], 'HS256', null, ['kid' => ['a']]);
+
+        // firebase 把数组 kid 传给 string 参数会抛 TypeError；应转成 401 而不是 500
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::TOKEN_INVALID);
+        $jwt->decode($token);
     }
 
     public function testBearerTokenTrimsExtraWhitespace(): void
@@ -231,6 +284,20 @@ class JWTTest extends TestCase
         $jwt = new JWT($this->validConfig);
         $this->expectException(JWTException::class);
         $jwt->decode('invalid.token.here');
+    }
+
+    public function testTokenWithoutExpIsRejected(): void
+    {
+        $jwt = new JWT($this->validConfig);
+        $token = FirebaseJWT::encode([
+            'uid' => 1,
+            'iss' => 'test-issuer',
+            'aud' => 'test-audience',
+        ], $this->validConfig['secret_key'], 'HS256');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::TOKEN_INVALID);
+        $jwt->decode($token);
     }
 
     public function testBlacklistAndCheck(): void
@@ -270,6 +337,69 @@ class JWTTest extends TestCase
         $jwt->refresh($token);
 
         $this->assertTrue($jwt->isBlacklisted($token));
+    }
+
+    public function testRefreshTokenCannotBeUsedTwice(): void
+    {
+        $jwt = new JWT($this->validConfig);
+        $token = $jwt->encode(['uid' => 1, 'token_type' => 'refresh']);
+        $jwt->refresh($token);
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::TOKEN_BLACKLISTED);
+        $jwt->refresh($token);
+    }
+
+    public function testRefreshRequiresJti(): void
+    {
+        $jwt = new JWT($this->validConfig);
+        $token = FirebaseJWT::encode([
+            'uid' => 1,
+            'token_type' => 'refresh',
+            'iss' => 'test-issuer',
+            'aud' => 'test-audience',
+            'exp' => time() + 3600,
+        ], $this->validConfig['secret_key'], 'HS256');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::TOKEN_INVALID);
+        $jwt->refresh($token);
+    }
+
+    public function testRefreshRequiresExp(): void
+    {
+        $jwt = new JWT($this->validConfig);
+        $token = FirebaseJWT::encode([
+            'uid' => 1,
+            'token_type' => 'refresh',
+            'iss' => 'test-issuer',
+            'aud' => 'test-audience',
+            'jti' => bin2hex(random_bytes(16)),
+        ], $this->validConfig['secret_key'], 'HS256');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::TOKEN_INVALID);
+        $jwt->refresh($token);
+    }
+
+    public function testRefreshRejectsLostClaim(): void
+    {
+        // 模拟两个并发刷新都通过了 decode 的黑名单检查，但本请求在原子领取时落败
+        $storage = new class implements TokenStorageInterface, AtomicTokenStorageInterface {
+            public function blacklist(string $jti, int $expireTime): bool { return true; }
+            public function isBlacklisted(string $jti): bool { return false; }
+            public function cleanup(): bool { return true; }
+            public function claim(string $jti, int $expireTime): bool { return false; }
+        };
+        $config = $this->validConfig;
+        $config['_token_storage'] = $storage;
+
+        $jwt = new JWT($config);
+        $token = $jwt->encode(['uid' => 1, 'token_type' => 'refresh']);
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::TOKEN_INVALID);
+        $jwt->refresh($token);
     }
 
     public function testGetPayloadWithoutValidation(): void
