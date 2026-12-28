@@ -23,8 +23,6 @@ class Middleware
 
     public function handle(Request $request, Closure $next)
     {
-        $jwt = app('erik.jwt');
-
         $except = config('jwt.middleware.except', []);
         if (self::matchesExcept($except, $request->path())) {
             return $next($request);
@@ -38,6 +36,8 @@ class Middleware
             ], 401);
         }
 
+        // 例外路径与缺令牌分支不应依赖容器里的 JWT 绑定（容器未注册时也能正常放行/返回 401）
+        $jwt = app('erik.jwt');
         try {
             $payload = $jwt->decode($token);
             $request->attributes->set('jwt_payload', $payload);

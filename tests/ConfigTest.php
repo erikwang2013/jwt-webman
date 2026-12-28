@@ -84,4 +84,16 @@ class ConfigTest extends TestCase
         $this->expectException(\Erikwang2013\Jwt\JWTException::class);
         Config::fromFile('/nonexistent/path/config.php');
     }
+
+    public function testFromFileNonArrayThrows(): void
+    {
+        $path = sys_get_temp_dir() . '/jwt_config_test_' . bin2hex(random_bytes(4)) . '.php';
+        file_put_contents($path, '<?php return "not-an-array";');
+        try {
+            $this->expectException(\Erikwang2013\Jwt\JWTException::class);
+            Config::fromFile($path);
+        } finally {
+            unlink($path);
+        }
+    }
 }

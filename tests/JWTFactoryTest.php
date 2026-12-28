@@ -62,6 +62,15 @@ class JWTFactoryTest extends TestCase
         $this->assertSame(999, $payload['uid']);
     }
 
+    public function testUnknownStorageTypeThrowsConfigError(): void
+    {
+        $config = $this->baseConfig;
+        $config['storage']['type'] = 'rediss';
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::CONFIG_ERROR);
+        JWTFactory::createFromConfig($config);
+    }
+
     public function testRedisStorageRequiresResolver(): void
     {
         $config = $this->baseConfig;

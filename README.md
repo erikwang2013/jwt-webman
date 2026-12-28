@@ -64,7 +64,7 @@ jwt-webman/
 │   ├── Yii2/                        接入层：Component · AuthMethod 过滤器 · Identity · InstallController
 │   ├── Yii3/                        接入层：PSR-15 Middleware · InstallCommand · config-plugin 配置
 │   └── config/                      随包分发的各框架默认配置
-├── tests/                           299 个用例：核心、七种接入、存储驱动、签名安全
+├── tests/                           312 个用例：核心、七种接入、存储驱动、签名安全
 │   └── stubs/                       六框架最小化替身，无需安装框架即可跑测试
 ├── docs/                            文档与图形资源
 │   ├── pet.svg                      项目宠物「钥匙小卫 Kee」（柴犬门卫）
@@ -102,7 +102,7 @@ jwt-webman/
 
 ## 功能特性
 
-- JWT 令牌生成（支持 HS256 / HS384 / HS512 / RS256 算法）
+- JWT 令牌生成（支持 HS256 / HS384 / HS512 / RS256 等算法；非对称算法填私钥 PEM，验签时自动推导公钥）
 - 令牌验证（支持时间容差 leeway）
 - 刷新令牌（Refresh Token，轮换时旧 jti 自动入黑名单）
 - 令牌黑名单（支持 redis、database、memcached、file 四种存储驱动）
@@ -150,7 +150,7 @@ $payload = $jwt->verify();
 // 仅验证不返回 payload
 if ($jwt->validate($token)) { ... }
 
-// 解码令牌（不校验有效性）
+// 解码并校验令牌（签名、有效期、issuer/audience、黑名单；失败抛 JWTException）
 $data = $jwt->decode($token);
 
 // 刷新令牌（自动从 Authorization 头获取当前 token）
@@ -375,7 +375,7 @@ php think jwt:install
 **门面方式：**
 
 ```php
-use Erikwang2013\Jwt\ThinkPHP\JWT;
+use Erikwang2013\Jwt\ThinkPHP\Facade as JWT;
 
 $token   = JWT::encode(['user_id' => 1]);
 $payload = JWT::decode($token);
@@ -604,7 +604,7 @@ return [
 return [
     // 签名密钥，至少 32 字符（256 位，firebase/php-jwt v7 的硬性要求）
     'secret_key'     => env('JWT_SECRET_KEY', ''),
-    // 签名算法：HS256 / HS384 / HS512 / RS256
+    // 签名算法：HS256 / HS384 / HS512 / RS256（RS/PS/ES 填私钥 PEM，decode 自动推导公钥；只验签可直接填公钥 PEM）
     'algorithm'      => env('JWT_ALGORITHM', 'HS256'),
     // 签发者标识
     'issuer'         => env('JWT_ISSUER', ''),
@@ -618,7 +618,7 @@ return [
     'refresh_expire' => (int) env('JWT_REFRESH_EXPIRE', 7200),
     // 黑名单存储配置
     'storage' => [
-        // 存储类型：file / redis / database / memcached
+        // 存储类型：file / redis / database / memcached（其他值启动即报 CONFIG_ERROR）
         'type'     => env('JWT_STORAGE_TYPE', 'file'),
         // 缓存键前缀
         'prefix'   => env('JWT_STORAGE_PREFIX', 'jwt_blacklist:'),

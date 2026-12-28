@@ -57,6 +57,27 @@ class ThinkPHPMiddlewareTest extends TestCase
         $this->assertSame('next-result', $result->getData());
     }
 
+    public function testExceptPathWorksWithoutJwtBinding(): void
+    {
+        unset($GLOBALS['__jwt_fw']['bindings']['erik.jwt']);
+        $GLOBALS['__jwt_fw']['config']['jwt']['middleware']['except'] = ['public'];
+        $request = new Request('public');
+        $result = (new Middleware())->handle($request, $this->next());
+        $this->assertInstanceOf(Response::class, $result);
+        $this->assertSame('next-result', $result->getData());
+    }
+
+    public function testMissingTokenReturns401WithoutJwtBinding(): void
+    {
+        unset($GLOBALS['__jwt_fw']['bindings']['erik.jwt']);
+        $GLOBALS['__jwt_fw']['config']['jwt']['middleware']['except'] = [];
+        $request = new Request('private');
+        $response = (new Middleware())->handle($request, $this->next());
+        $this->assertInstanceOf(Response::class, $response);
+        $this->assertSame(401, $response->getCode());
+        $this->assertSame('Token not provided', $response->getData()['msg']);
+    }
+
     public function testNoTokenReturns401(): void
     {
         $request = new Request('private');

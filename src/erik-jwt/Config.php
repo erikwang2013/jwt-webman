@@ -69,6 +69,9 @@ class Config
         }
 
         $config = require $filePath;
+        if (!is_array($config)) {
+            throw new JWTException("Config file must return an array: {$filePath}");
+        }
         return new self($config);
     }
 }

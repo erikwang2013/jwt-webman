@@ -72,6 +72,11 @@ class JWTFactory
             $config['storage']['config'] ?? []
         );
         $type = $merged['type'] ?? 'file';
+        // 拼写错误（如 'rediss'）不能悄悄退回文件存储：黑名单会落到本地磁盘，
+        // 多机部署下登出/刷新令牌轮换全部失效
+        if (!is_string($type) || !in_array($type, ['file', 'redis', 'database', 'memcached'], true)) {
+            throw JWTException::configError('Unsupported storage type: ' . (is_string($type) ? $type : gettype($type)));
+        }
 
         switch ($type) {
             case 'redis':

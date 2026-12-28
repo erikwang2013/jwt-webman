@@ -256,6 +256,56 @@ class RedisTokenStorageTest extends TestCase
         }
     }
 
+    public function testSetexNullThrows(): void
+    {
+        $redis = $this->makeRedis('PONG');
+        $redis->setexResult = null;
+        $storage = new RedisTokenStorage(fn () => $redis);
+        try {
+            $storage->blacklist('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600);
+            $this->fail('Expected exception not thrown');
+        } catch (JWTException $e) {
+            $this->assertSame(JWTException::STORAGE_ERROR, $e->getCode());
+        }
+    }
+
+    public function testBlacklistAcceptsOkStringFromSetex(): void
+    {
+        // Predis / yii2-redis 成功返回 '+OK'，严格 bool 返回类型不能对其 TypeError
+        $redis = $this->makeRedis('PONG');
+        $redis->setexResult = '+OK';
+        $storage = new RedisTokenStorage(fn () => $redis);
+        $this->assertTrue($storage->blacklist('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600));
+    }
+
+    public function testBlacklistAcceptsStatusObjectFromSetex(): void
+    {
+        $redis = $this->makeRedis('PONG');
+        $redis->setexResult = new class {
+            public function __toString(): string
+            {
+                return 'OK';
+            }
+        };
+        $storage = new RedisTokenStorage(fn () => $redis);
+        $this->assertTrue($storage->blacklist('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600));
+    }
+
+    public function testStringablePingStatusIsAccepted(): void
+    {
+        // Predis 的 ping 返回 Status 对象（__toString 为 PONG）
+        $status = new class {
+            public function __toString(): string
+            {
+                return 'PONG';
+            }
+        };
+        $redis = $this->makeRedis($status);
+        $storage = new RedisTokenStorage(fn () => $redis);
+        $this->assertTrue($storage->blacklist('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600));
+        $this->assertTrue($storage->reconnect());
+    }
+
     public function testPrefixIsAppliedToKey(): void
     {
         $redis = $this->makeRedis('PONG');

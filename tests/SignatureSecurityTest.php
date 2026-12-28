@@ -106,4 +106,56 @@ class SignatureSecurityTest extends TestCase
         $this->expectExceptionCode(JWTException::TOKEN_INVALID);
         $jwt->decode($token);
     }
+
+    private function rsaPrivateKeyPem(): string
+    {
+        if (!function_exists('openssl_pkey_new')) {
+            $this->markTestSkipped('OpenSSL extension not available');
+        }
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        $this->assertNotFalse($key, 'Failed to generate RSA key');
+        $this->assertTrue(openssl_pkey_export($key, $pem));
+        return $pem;
+    }
+
+    public function testRs256RoundTripWithPrivateKeyPem(): void
+    {
+        $config = $this->validConfig;
+        $config['secret_key'] = $this->rsaPrivateKeyPem();
+        $config['algorithm'] = 'RS256';
+        $jwt = new JWT($config);
+
+        $token = $jwt->encode(['uid' => 321]);
+        $this->assertSame(321, $jwt->decode($token)['uid']);
+    }
+
+    public function testRs256RejectsTokenSignedWithDifferentKey(): void
+    {
+        $config = $this->validConfig;
+        $config['secret_key'] = $this->rsaPrivateKeyPem();
+        $config['algorithm'] = 'RS256';
+        $jwt = new JWT($config);
+
+        $otherConfig = $config;
+        $otherConfig['secret_key'] = $this->rsaPrivateKeyPem();
+        $token = (new JWT($otherConfig))->encode(['uid' => 1]);
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::TOKEN_INVALID);
+        $jwt->decode($token);
+    }
+
+    public function testRs256DecodeWorksWithPublicKeyOnlyConfig(): void
+    {
+        $config = $this->validConfig;
+        $config['secret_key'] = $this->rsaPrivateKeyPem();
+        $config['algorithm'] = 'RS256';
+        $token = (new JWT($config))->encode(['uid' => 5]);
+
+        $details = openssl_pkey_get_details(openssl_pkey_get_private($config['secret_key']));
+        $config['secret_key'] = $details['key'];
+        $jwt = new JWT($config);
+
+        $this->assertSame(5, $jwt->decode($token)['uid']);
+    }
 }
