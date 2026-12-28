@@ -82,6 +82,29 @@ class HyperfJWTAspectTest extends TestCase
         $this->assertSame('Token not provided', $response->getData()['msg']);
     }
 
+    public function testExceptAndMissingTokenPathsDoNotRequireJwtBinding(): void
+    {
+        // 容器未注册 JWT 绑定时，例外路径与缺令牌分支仍应正常放行/返回 401
+        $container = new \JwtTestContainer([
+            ConfigInterface::class => new \JwtTestHyperfConfig(),
+        ]);
+        $aspect = new JWTAspect(
+            $container,
+            new \JwtTestHyperfRequest('/login'),
+            new \JwtTestHyperfResponse()
+        );
+        $GLOBALS['__jwt_fw']['config']['jwt']['middleware']['except'] = ['/login'];
+        $this->assertSame('pjp-result', $aspect->process(new \Hyperf\Di\Aop\ProceedingJoinPoint('pjp-result')));
+
+        $missingTokenAspect = new JWTAspect(
+            $container,
+            new \JwtTestHyperfRequest('/private'),
+            new \JwtTestHyperfResponse()
+        );
+        $response = $missingTokenAspect->process(new \Hyperf\Di\Aop\ProceedingJoinPoint('pjp-result'));
+        $this->assertSame(401, $response->getStatusCode());
+    }
+
     public function testValidTokenProceedsAndSetsContext(): void
     {
         $token = $this->jwt->encode(['uid' => 33]);

@@ -239,8 +239,11 @@ class JWT
                 throw JWTException::invalid('Refresh token has already been used');
             }
         } else {
-            // 自定义存储不支持原子领取，退回旧的先查后写（并发下不保证一次性）
-            $this->tokenStorage->blacklist($payload['jti'], $oldExp);
+            // 自定义存储不支持原子领取，退回旧的先查后写（并发下不保证一次性）；
+            // 拉黑失败仍换发新令牌会让旧刷新令牌继续可用，必须按存储故障拒绝
+            if (!$this->tokenStorage->blacklist($payload['jti'], $oldExp)) {
+                throw JWTException::storageError('Failed to revoke refresh token');
+            }
         }
 
         unset($payload['iat'], $payload['nbf'], $payload['exp'], $payload['jti']);

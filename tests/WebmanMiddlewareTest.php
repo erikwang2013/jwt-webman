@@ -83,6 +83,44 @@ class WebmanMiddlewareTest extends TestCase
         $this->assertSame('Token not provided', $body['msg']);
     }
 
+    public function testExceptPatternsWithHashOrInvalidRegexEmitNoWarnings(): void
+    {
+        $warnings = [];
+        set_error_handler(static function (int $errno, string $errstr) use (&$warnings): bool {
+            if (error_reporting() & $errno) {
+                $warnings[] = $errstr;
+            }
+            return true;
+        });
+        try {
+            // 含定界符的片段按字面匹配；非法正则被跳过，不影响后面的规则
+            $this->assertTrue(Middleware::matchesExcept(['api/#x'], 'api/#x'));
+            $this->assertTrue(Middleware::matchesExcept(['api/((', 'login'], 'login'));
+            $this->assertFalse(Middleware::matchesExcept(['api/(('], 'login'));
+            $this->assertSame([], $warnings);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    public function testNonStringExceptPatternsAreIgnored(): void
+    {
+        $warnings = [];
+        set_error_handler(static function (int $errno, string $errstr) use (&$warnings): bool {
+            if (error_reporting() & $errno) {
+                $warnings[] = $errstr;
+            }
+            return true;
+        });
+        try {
+            $this->assertTrue(Middleware::matchesExcept([123, null, [], 'login'], 'login'));
+            $this->assertFalse(Middleware::matchesExcept([123, null, []], 'login'));
+            $this->assertSame([], $warnings);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
     public function testValidTokenPassesThroughAndSetsPayload(): void
     {
         $jwt = $this->resolveJwt();

@@ -39,7 +39,6 @@ class JWTAspect extends AbstractAspect
 
     public function process(ProceedingJoinPoint $proceedingJoinPoint)
     {
-        $jwt    = $this->container->get(\Erikwang2013\Jwt\JWT::class);
         $config = $this->container->get(\Hyperf\Contract\ConfigInterface::class)->get('jwt', []);
 
         $except = $config['middleware']['except'] ?? [];
@@ -56,6 +55,8 @@ class JWTAspect extends AbstractAspect
         }
 
         try {
+            // 例外路径与缺令牌分支不依赖容器里的 JWT 绑定
+            $jwt = $this->container->get(\Erikwang2013\Jwt\JWT::class);
             $payload = $jwt->decode($token);
             Context::set('jwt_payload', $payload);
         } catch (JWTException $e) {

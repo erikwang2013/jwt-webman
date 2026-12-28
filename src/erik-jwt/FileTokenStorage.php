@@ -33,6 +33,11 @@ class FileTokenStorage implements TokenStorageInterface, AtomicTokenStorageInter
             }
         }
 
+        // 目录在校验后被并发替换成符号链接时，上面的 mkdir 复查会跟随链接
+        if (is_link($this->storagePath)) {
+            throw JWTException::storageError("Storage directory must not be a symlink: {$this->storagePath}");
+        }
+
         $perms = @fileperms($this->storagePath);
         if ($perms !== false && ($perms & 0002)) {
             throw JWTException::storageError("Storage directory must not be world-writable: {$this->storagePath}");

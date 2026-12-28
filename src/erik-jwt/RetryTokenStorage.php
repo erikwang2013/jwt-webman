@@ -25,7 +25,8 @@ class RetryTokenStorage implements TokenStorageInterface, AtomicTokenStorageInte
     ) {
         $this->storage = $storage;
         $this->maxRetries = $maxRetries;
-        $this->retryDelay = $retryDelay;
+        // 负数传给 usleep() 在 PHP 8 抛 ValueError，配置写错时退回不等待重试
+        $this->retryDelay = max(0, $retryDelay);
     }
 
     public function blacklist(string $jti, int $expireTime): bool

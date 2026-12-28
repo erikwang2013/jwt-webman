@@ -41,6 +41,26 @@ class RetryTokenStorageTest extends TestCase
         $this->assertSame(3, $inner->calls);
     }
 
+    public function testNegativeRetryDelayIsClampedToZero(): void
+    {
+        // usleep() 在 PHP 8 对负数抛 ValueError，不能让它逃逸成 500
+        $inner = new class implements TokenStorageInterface {
+            public $calls = 0;
+            public function blacklist(string $jti, int $expireTime): bool {
+                $this->calls++;
+                if ($this->calls < 2) {
+                    throw JWTException::storageError('temp error');
+                }
+                return true;
+            }
+            public function isBlacklisted(string $jti): bool { return false; }
+            public function cleanup(): bool { return true; }
+        };
+        $storage = new RetryTokenStorage($inner, 2, -100);
+        $this->assertTrue($storage->blacklist('test', time() + 3600));
+        $this->assertSame(2, $inner->calls);
+    }
+
     public function testConfigErrorDoesNotRetry(): void
     {
         $inner = new class implements TokenStorageInterface {
