@@ -22,6 +22,7 @@ use Psr\Log\NullLogger;
 class JWT
 {
     private $secretKey;
+    private $verifyKey;
     private $algorithm;
     private $tokenStorage;
     private $issuer;
@@ -52,6 +53,21 @@ class JWT
 
         $this->config       = $config;
         $this->secretKey    = $secretKey;
+        // firebase v7 签名要求私钥、验签要求公钥：单密钥配置下非对称算法从私钥推导公钥，
+        // 若配置里直接是公钥（只验签部署）则保持原样
+        $this->verifyKey    = $secretKey;
+        if (
+            in_array($algorithm, ['RS256', 'RS384', 'RS512', 'PS256', 'ES256', 'ES256K', 'ES384'], true)
+            && function_exists('openssl_pkey_get_private')
+        ) {
+            $privateKey = @openssl_pkey_get_private($secretKey);
+            if ($privateKey !== false) {
+                $details = @openssl_pkey_get_details($privateKey);
+                if (is_array($details) && isset($details['key'])) {
+                    $this->verifyKey = $details['key'];
+                }
+            }
+        }
         $this->algorithm    = $algorithm;
         $this->issuer       = $config['issuer'] ?? '';
         $this->audience     = $config['audience'] ?? '';
@@ -108,7 +124,7 @@ class JWT
             $previousLeeway = FirebaseJWT::$leeway;
             try {
                 FirebaseJWT::$leeway = $this->leeway;
-                $decoded = FirebaseJWT::decode($token, new Key($this->secretKey, $this->algorithm));
+                $decoded = FirebaseJWT::decode($token, new Key($this->verifyKey, $this->algorithm));
             } finally {
                 FirebaseJWT::$leeway = $previousLeeway;
             }

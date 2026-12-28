@@ -24,7 +24,6 @@ class Middleware
 
     public function handle(Request $request, Closure $next): Response
     {
-        $jwt    = app('erik.jwt');
         $config = config('jwt');
 
         $except = $config['middleware']['except'] ?? [];
@@ -38,6 +37,8 @@ class Middleware
             return json(['code' => 401, 'msg' => 'Token not provided', 'data' => null])->code(401);
         }
 
+        // 例外路径与缺令牌分支不应依赖容器里的 JWT 绑定（容器未注册时也能正常放行/返回 401）
+        $jwt = app('erik.jwt');
         try {
             $payload = $jwt->decode($token);
             $request->jwt_payload = $payload;

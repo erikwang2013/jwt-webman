@@ -54,6 +54,25 @@ class LaravelMiddlewareTest extends TestCase
         $this->assertSame('next-result', $response);
     }
 
+    public function testExceptPathWorksWithoutJwtBinding(): void
+    {
+        unset($GLOBALS['__jwt_fw']['bindings']['erik.jwt']);
+        $GLOBALS['__jwt_fw']['config']['jwt']['middleware']['except'] = ['login'];
+        $request = new Request('login', []);
+        $response = (new Middleware())->handle($request, $this->next());
+        $this->assertSame('next-result', $response);
+    }
+
+    public function testMissingTokenReturns401WithoutJwtBinding(): void
+    {
+        unset($GLOBALS['__jwt_fw']['bindings']['erik.jwt']);
+        $GLOBALS['__jwt_fw']['config']['jwt']['middleware']['except'] = [];
+        $request = new Request('private', []);
+        $response = (new Middleware())->handle($request, $this->next());
+        $this->assertSame(401, $response->getStatusCode());
+        $this->assertSame('Token not provided', $response->getData()['msg']);
+    }
+
     public function testInvalidExceptPatternIsIgnored(): void
     {
         $GLOBALS['__jwt_fw']['config']['jwt']['middleware']['except'] = ['['];

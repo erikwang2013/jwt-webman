@@ -37,11 +37,26 @@ class RedisTokenStorage implements TokenStorageInterface, AtomicTokenStorageInte
             throw JWTException::storageError('Redis connection failed: ' . $e->getMessage());
         }
 
-        if ($pong !== true && $pong !== 'PONG' && $pong !== '+PONG') {
+        if (!self::isPong($pong)) {
             throw JWTException::storageError('Redis connection failed: unexpected ping response');
         }
 
         return $this->redis = $redis;
+    }
+
+    /**
+     * 不同客户端 ping 返回值不同：phpredis 为 true/'+PONG'，Predis 为 Status 对象（__toString 得 PONG），
+     * yii2-redis 为 '+PONG'。
+     */
+    private static function isPong($pong): bool
+    {
+        if ($pong === true) {
+            return true;
+        }
+        if (is_object($pong) && method_exists($pong, '__toString')) {
+            $pong = (string) $pong;
+        }
+        return $pong === 'PONG' || $pong === '+PONG';
     }
 
     public function blacklist(string $jti, int $expireTime): bool
@@ -54,10 +69,12 @@ class RedisTokenStorage implements TokenStorageInterface, AtomicTokenStorageInte
 
         try {
             $result = $this->redis()->setex($this->key($jti), $ttl, '1');
-            if ($result === false) {
+            // Predis / yii2-redis 成功时返回 '+OK' 或 Status 对象，phpredis 返回 true；
+            // 只有 false/null 才算失败（严格 bool 返回类型下直接 return '+OK' 会 TypeError）
+            if ($result === false || $result === null) {
                 throw JWTException::storageError('Failed to blacklist token in Redis');
             }
-            return $result;
+            return true;
         } catch (\Throwable $e) {
             $this->redis = null;
             if ($e instanceof JWTException) {
@@ -145,7 +162,7 @@ class RedisTokenStorage implements TokenStorageInterface, AtomicTokenStorageInte
             $this->redis = null;
             $redis = ($this->redisResolver)();
             $pong  = $redis->ping();
-            if ($pong !== true && $pong !== 'PONG' && $pong !== '+PONG') {
+            if (!self::isPong($pong)) {
                 return false;
             }
             $this->redis = $redis;
