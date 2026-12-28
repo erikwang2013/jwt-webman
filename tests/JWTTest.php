@@ -402,6 +402,27 @@ class JWTTest extends TestCase
         $jwt->refresh($token);
     }
 
+    public function testRefreshRejectsNonAtomicStorageThatFailsToBlacklist(): void
+    {
+        // 非原子存储的 blacklist() 返回 false 表示旧刷新令牌没能撤销，
+        // 此时不能继续换发新令牌，否则同一令牌可被反复使用
+        $storage = new class implements TokenStorageInterface {
+            public function blacklist(string $jti, int $expireTime): bool { return false; }
+            public function isBlacklisted(string $jti): bool { return false; }
+            public function cleanup(): bool { return true; }
+        };
+        $config = $this->validConfig;
+        $config['_token_storage'] = $storage;
+
+        $jwt = new JWT($config);
+        $token = $jwt->encode(['uid' => 1, 'token_type' => 'refresh']);
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::STORAGE_ERROR);
+        $this->expectExceptionMessage('Failed to revoke refresh token');
+        $jwt->refresh($token);
+    }
+
     public function testGetPayloadWithoutValidation(): void
     {
         $jwt = new JWT($this->validConfig);
