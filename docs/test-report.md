@@ -1,19 +1,19 @@
 # JWT Webman 插件单元测试报告
 
-> 2026-12-29 更新：修复非对称算法验签、Redis 客户端返回值兼容、中间件例外路径依赖容器、未知存储类型静默回退，当前为 312 tests / 660 assertions（9 skipped）。
+> 2026-12-29 更新：修复刷新令牌非原子回退未校验拉黑结果、中间件 except 非法/非字符串正则与 `#` 定界符处理、重试延迟负数崩溃、Hyperf 切面例外路径依赖容器绑定，当前为 317 tests / 674 assertions（9 skipped）。
 
 - 日期：2026-10-19（在 2026-09-29 报告基础上复跑）
 - 运行环境：PHP 8.5.6 / PHPUnit 9.6.35
 - 运行命令：`vendor/bin/phpunit`（CI 使用 `composer test`）
-- CI：Auto Release 工作流在创建 tag 前以 PHP 8.1 运行 `composer test`；Memcached 扩展存在时相关用例使用 mock 运行，仅“缺少扩展”用例按设计跳过
+- CI：Auto Release 工作流在创建 tag 前以 PHP 8.3 运行 `composer test`；Memcached 扩展存在时相关用例使用 mock 运行，仅“缺少扩展”用例按设计跳过
 
 ## 测试统计
 
 | 指标 | 数值 |
 |------|------|
-| 测试总数 | 312 |
-| 断言总数 | 660 |
-| 通过 | 303 |
+| 测试总数 | 317 |
+| 断言总数 | 674 |
+| 通过 | 308 |
 | 跳过 | 9（全部为 Memcached 扩展缺失） |
 | 失败 | 0 |
 | 错误 | 0 |
@@ -22,7 +22,7 @@
 
 ### 核心模块（src/erik-jwt/）
 - [x] `Config.php` — 读取/嵌套设置/覆盖数组值/非数组覆盖报错/文件加载/文件缺失报错/配置文件未返回数组报错
-- [x] `JWT.php` — 编码解码/自定义过期/标准声明(iss/aud/iat/nbf/exp/jti)/自定义 headers/刷新令牌/黑名单全流程/校验/leeway 容差/错误 issuer/audience/空 issuer/audience 兼容/保护声明(exp/jti)忽略/过期与失效令牌解码报错/无 jti 令牌黑名单返回 false/过期令牌黑名单返回 true/过期黑名单令牌 isBlacklisted 返回 false/存储故障默认 fail-closed 与 fail_open 放行对比/refresh 沿用配置 refresh_expire/requestToken 读取 HTTP_AUTHORIZATION 与 REDIRECT_HTTP_AUTHORIZATION/刷新令牌默认被拒（decode 与 validate）/算法拼写错误构造即报 CONFIG_ERROR/伪造非字符串 jti 不产生致命错误且黑名单查询返回 false/bearerToken 容错多余空白/RS256 私钥 PEM 往返与错密钥拒绝、仅公钥 PEM 可验签
+- [x] `JWT.php` — 编码解码/自定义过期/标准声明(iss/aud/iat/nbf/exp/jti)/自定义 headers/刷新令牌/黑名单全流程/校验/leeway 容差/错误 issuer/audience/空 issuer/audience 兼容/保护声明(exp/jti)忽略/过期与失效令牌解码报错/无 jti 令牌黑名单返回 false/过期令牌黑名单返回 true/过期黑名单令牌 isBlacklisted 返回 false/存储故障默认 fail-closed 与 fail_open 放行对比/refresh 沿用配置 refresh_expire/requestToken 读取 HTTP_AUTHORIZATION 与 REDIRECT_HTTP_AUTHORIZATION/刷新令牌默认被拒（decode 与 validate）/算法拼写错误构造即报 CONFIG_ERROR/伪造非字符串 jti 不产生致命错误且黑名单查询返回 false/bearerToken 容错多余空白/RS256 私钥 PEM 往返与错密钥拒绝、仅公钥 PEM 可验签/非原子存储拉黑失败拒绝换发刷新令牌（STORAGE_ERROR）
 - [x] `JwtWrapper.php` — 包装层/verify 显式令牌与自动读取请求头/无令牌报错
 - [x] `JWTFactory.php` — 配置创建/密钥长度与空密钥校验/redis 需 resolver/数据库需 PDO/memcached 缺扩展报 STORAGE_ERROR/redis 前缀/自定义表名/重试包装(RetryTokenStorage)/自定义文件路径/自动清理/配置文件加载 createFromFile 与文件缺失报错/随包分发的原生配置模板可直接加载/未知 storage.type 报 CONFIG_ERROR
 - [x] `Native/Guard.php` — 显式令牌校验/请求头自动取令牌/无令牌抛 TOKEN_INVALID/check 不抛异常/requireAuth 返回 payload/401 响应体与框架中间件一致/黑名单令牌拒绝/由配置文件构建
@@ -30,17 +30,17 @@
 - [x] `JWTException.php` — 异常码与消息
 
 ### 存储层
-- [x] `FileTokenStorage.php` — 黑名单写入/查询/过期清理/GC 概率/统计/非十六进制 jti 转十六进制文件名且不逃出存储目录
+- [x] `FileTokenStorage.php` — 黑名单写入/查询/过期清理/GC 概率/统计/非十六进制 jti 转十六进制文件名且不逃出存储目录/拒绝符号链接与全局可写目录（创建目录后复查符号链接）
 - [x] `RedisTokenStorage.php` — ping 兼容(PONG/bool/+PONG/Stringable)/exists 返回值兼容(setex 失败/异常包装)/前缀/重连成功与失败/过期不入库/`exists()` 返回 false 时抛错而非放行/非十六进制 jti 取 sha256 作为键/setex 返回 '+OK' 或 Status 对象不触发 TypeError
 - [x] `DatabaseTokenStorage.php` — SQLite 黑名单/更新回退/清理/表名校验/自定义表名/建表失败与操作失败→STORAGE_ERROR/PDO 静默错误模式下重复主键回退更新/查询失败抛错而非放行/关闭自动建表
 - [x] `MemcachedTokenStorage.php` — 扩展缺失时整体跳过（本地 9 个跳过均由此产生）；扩展存在时用 PHPUnit mock 覆盖前缀/TTL/非十六进制 jti 的 sha256 键/失败码；调用状态通过共享对象断言，CI 可稳定运行
-- [x] `RetryTokenStorage.php` — 重试包装
+- [x] `RetryTokenStorage.php` — 重试包装/配置错误不重试/负数重试延迟钳制为 0（避免 usleep ValueError）
 
 ### 框架集成（纯 PHPUnit 桩，不依赖真实框架）
 - [x] Laravel — Facade/中间件(放行/401/黑名单/过期/例外路径与缺令牌不依赖容器绑定)/ServiceProvider(合并配置、redis 存储、console 发布与注册命令)/InstallCommand(发布配置、写 .env、覆盖密钥、无 .env 不崩溃)
-- [x] Webman — 中间件(except 放行/无 token/有效/无效/黑名单)
+- [x] Webman — 中间件(except 放行/无 token/有效/无效/黑名单)/MiddlewareSupport(except 含 `#` 按字面匹配、非法正则与非法模式跳过且不产生 PHP 警告、尾部换行不误命中)
 - [x] ThinkPHP — Facade/JWTService(redis、database 存储)/中间件(例外路径与缺令牌不依赖容器绑定)/InstallCommand(受保护方法经反射调用)
-- [x] Hyperf — ConfigProvider(依赖、命令注册、发布、属性)/中间件/JWTAspect/InstallCommand
+- [x] Hyperf — ConfigProvider(依赖、命令注册、发布、属性)/中间件/JWTAspect(含例外路径与缺令牌不依赖 JWT 绑定)/InstallCommand
 - [x] Yii2 — JwtService(回退 params、注入 config 优先、密钥缺失报错、刷新轮换与拉黑、黑名单)/JwtIdentity(sub/uid/id 取值、jti 作 authKey、空 authKey 拒绝、findIdentity 无状态)/JwtAuth(无令牌、畸形、过期、刷新令牌当访问令牌、黑名单、有效令牌 payload 随身份对象返回并登录 user、Request 拒绝动态属性、WWW-Authenticate、optional 放行/非 optional 拒绝/optional 仍解析、组件类型错误)/InstallController(发布配置、已存在不覆盖、无 .env 回落打印)
 - [x] Yii3 — PSR-15 中间件(except 放行、带/不带前导斜杠匹配、未命中仍需令牌、无令牌、无效、过期、刷新令牌当访问令牌、黑名单、有效令牌写入 `jwt_payload` 属性、原请求不被改写、非法 except 正则不影响请求)/InstallCommand(命令名取自 `#[AsCommand]`、写 .env、覆盖既有密钥不追加、无 .env 回落打印、params-console 注册映射)
 - [x] `Install.php` — 常量/拷贝配置/幂等/卸载/未安装卸载不抛错
@@ -48,6 +48,14 @@
 ### 测试基础设施
 - `tests/FrameworkStubs.php`（入口）拆分为 `tests/stubs/` 下 8 个文件（PSR/全局/Laravel/ThinkPHP/Webman/Hyperf/Yii2/Yii3），均 ≤500 行；所有类/接口/函数带 class_exists/function_exists 守卫，真实包存在时自动跳过桩定义
 - Yii2 桩按真实源码复刻 `AuthMethod::beforeAction` 的流程（捕获 `UnauthorizedHttpException` → optional 放行 → 否则 challenge + handleFailure），因此 `optional` / 401 两条分支走的是真实语义而非简化替身
+
+## 2026-12-29：边界与安全加固（新增 5 个用例）
+
+- `JWT::refresh()` 非原子存储回退原先忽略 `blacklist()` 返回值：拉黑失败仍换发新令牌，旧刷新令牌可继续使用。现在返回 `false` 时抛 `STORAGE_ERROR` 拒绝换发
+- `MiddlewareSupport::matchesExcept()` 对非字符串模式静默跳过；转义 `#` 定界符使含 `#` 的片段按字面匹配；非法正则用 `@preg_match()` + `preg_last_error_msg()` 记日志，不再每次请求产生 PHP 警告
+- `RetryTokenStorage` 将负数 `retryDelay` 钳制为 0，避免 PHP 8 下 `usleep()` 抛 `ValueError` 逃逸成 500
+- `FileTokenStorage` 构造时在创建目录后复查符号链接（消除符号链接 TOCTOU）
+- `Hyperf\JWTAspect` 的例外路径与缺令牌分支不再解析容器中的 JWT 绑定，与 Laravel / ThinkPHP 中间件一致
 
 ## 2026-10-19：宠物形态 API 与发布流程
 

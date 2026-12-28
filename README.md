@@ -40,7 +40,7 @@
 
 ```
 jwt-webman/
-├── src/erik-jwt/                    核心与七种接入方式（约 3500 行）
+├── src/erik-jwt/                    核心与七种接入方式（约 3800 行）
 │   ├── JWT.php                      核心：令牌编解码、刷新、黑名单、清理
 │   ├── JwtWrapper.php               核心：便捷封装，自动获取 Bearer Token
 │   ├── JWTFactory.php               核心：工厂，按配置/配置文件组装内核与存储
@@ -64,7 +64,7 @@ jwt-webman/
 │   ├── Yii2/                        接入层：Component · AuthMethod 过滤器 · Identity · InstallController
 │   ├── Yii3/                        接入层：PSR-15 Middleware · InstallCommand · config-plugin 配置
 │   └── config/                      随包分发的各框架默认配置
-├── tests/                           312 个用例：核心、七种接入、存储驱动、签名安全
+├── tests/                           317 个用例：核心、七种接入、存储驱动、签名安全
 │   └── stubs/                       六框架最小化替身，无需安装框架即可跑测试
 ├── docs/                            文档与图形资源
 │   ├── pet.svg                      项目宠物「钥匙小卫 Kee」（柴犬门卫）
