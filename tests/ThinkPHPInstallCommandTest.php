@@ -34,14 +34,18 @@ class ThinkPHPInstallCommandTest extends TestCase
     private function invokeCommand(InstallCommand $command): int
     {
         $method = new \ReflectionMethod($command, 'execute');
-        $method->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $method->setAccessible(true);
+        }
         return $method->invoke($command, new Input(), new Output());
     }
 
     private function configureCommand(InstallCommand $command): void
     {
         $method = new \ReflectionMethod($command, 'configure');
-        $method->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $method->setAccessible(true);
+        }
         $method->invoke($command);
     }
 

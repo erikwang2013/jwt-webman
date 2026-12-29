@@ -194,6 +194,17 @@ namespace {
             }
             return $value;
         }
+
+        public function set(array $config, ?string $name = null): array
+        {
+            if ($name === null) {
+                $GLOBALS['__jwt_fw']['config'] = array_merge($GLOBALS['__jwt_fw']['config'], $config);
+                return $GLOBALS['__jwt_fw']['config'];
+            }
+            $current = $GLOBALS['__jwt_fw']['config'][$name] ?? [];
+            $GLOBALS['__jwt_fw']['config'][$name] = array_merge($current, $config);
+            return $GLOBALS['__jwt_fw']['config'][$name];
+        }
     }
 
     class JwtTestLog

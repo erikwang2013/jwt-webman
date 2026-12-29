@@ -1,19 +1,19 @@
 # JWT Webman 插件单元测试报告
 
-> 2026-12-29 更新：修复 EdDSA 公钥推导、PS256 缺少 phpseclib 的构造期校验、`getenv()` 模板把 `0` 当成未设置、`isBlacklisted()` 存储故障 fail-open、配置错误伪装成 401、Redis `claim()` 连接失败误报、File GC 全目录扫描节流等，当前为 337 tests / 842 assertions（9 skipped）。
+> 2026-12-29 更新：PHP 8.5 / 8.6 兼容（CI 矩阵扩至 8.0–8.6、修复 PHP 8.5 反射 `setAccessible()` 弃用）、ThinkPHP 8 适配修复与真实应用实测；并包含 EdDSA 公钥推导、PS256 缺少 phpseclib 的构造期校验、`getenv()` 模板把 `0` 当成未设置、`isBlacklisted()` 存储故障 fail-open、配置错误伪装成 401、Redis `claim()` 连接失败误报、File GC 全目录扫描节流等修复，当前为 338 tests / 843 assertions（9 skipped）。
 
 - 日期：2026-12-29（在 2026-10-19 报告基础上复跑）
-- 运行环境：PHP 8.5.6 / PHPUnit 9.6.35
+- 运行环境：PHP 8.5.6 / PHP 8.6.1（Docker `php:8.6-cli`）/ PHPUnit 9.6.35
 - 运行命令：`vendor/bin/phpunit`（CI 使用 `composer test`）
-- CI：Auto Release 工作流在创建 tag 前以 PHP 8.0 / 8.3 运行 `composer test`；Memcached 扩展存在时相关用例使用 mock 运行，仅“缺少扩展”用例按设计跳过
+- CI：Auto Release 工作流在创建 tag 前以 PHP 8.0–8.6 矩阵运行 `composer test`；Memcached 扩展存在时相关用例使用 mock 运行，仅“缺少扩展”用例按设计跳过
 
 ## 测试统计
 
 | 指标 | 数值 |
 |------|------|
-| 测试总数 | 337 |
-| 断言总数 | 842 |
-| 通过 | 328 |
+| 测试总数 | 338 |
+| 断言总数 | 843 |
+| 通过 | 329 |
 | 跳过 | 9（全部为 Memcached 扩展缺失） |
 | 失败 | 0 |
 | 错误 | 0 |
@@ -39,7 +39,7 @@
 ### 框架集成（纯 PHPUnit 桩，不依赖真实框架）
 - [x] Laravel — Facade/中间件(放行/401/黑名单/过期/例外路径与缺令牌不依赖容器绑定)/ServiceProvider(合并配置、redis 存储、console 发布与注册命令)/InstallCommand(发布配置、写 .env、覆盖密钥、无 .env 不崩溃)
 - [x] Webman — 中间件(except 放行/无 token/有效/无效/黑名单)/MiddlewareSupport(except 含 `#` 按字面匹配、非法正则与非法模式跳过且不产生 PHP 警告、尾部换行不误命中)
-- [x] ThinkPHP — Facade/JWTService(redis、database 存储)/中间件(例外路径与缺令牌不依赖容器绑定)/InstallCommand(受保护方法经反射调用)
+- [x] ThinkPHP — Facade/JWTService(redis、database 存储、`middleware.alias` 配置注册、安装命令注册)/中间件(例外路径与缺令牌不依赖容器绑定)/InstallCommand(受保护方法经反射调用)
 - [x] Hyperf — ConfigProvider(依赖、命令注册、发布、属性)/中间件/JWTAspect(含例外路径与缺令牌不依赖 JWT 绑定)/InstallCommand
 - [x] Yii2 — JwtService(回退 params、注入 config 优先、密钥缺失报错、刷新轮换与拉黑、黑名单)/JwtIdentity(sub/uid/id 取值、jti 作 authKey、空 authKey 拒绝、findIdentity 无状态)/JwtAuth(无令牌、畸形、过期、刷新令牌当访问令牌、黑名单、有效令牌 payload 随身份对象返回并登录 user、Request 拒绝动态属性、WWW-Authenticate、optional 放行/非 optional 拒绝/optional 仍解析、组件类型错误)/InstallController(发布配置、已存在不覆盖、无 .env 回落打印)
 - [x] Yii3 — PSR-15 中间件(except 放行、带/不带前导斜杠匹配、未命中仍需令牌、无令牌、无效、过期、刷新令牌当访问令牌、黑名单、有效令牌写入 `jwt_payload` 属性、原请求不被改写、非法 except 正则不影响请求)/InstallCommand(命令名取自 `#[AsCommand]`、写 .env、覆盖既有密钥不追加、无 .env 回落打印、params-console 注册映射)
@@ -48,6 +48,17 @@
 ### 测试基础设施
 - `tests/FrameworkStubs.php`（入口）拆分为 `tests/stubs/` 下 8 个文件（PSR/全局/Laravel/ThinkPHP/Webman/Hyperf/Yii2/Yii3），均 ≤500 行；所有类/接口/函数带 class_exists/function_exists 守卫，真实包存在时自动跳过桩定义
 - Yii2 桩按真实源码复刻 `AuthMethod::beforeAction` 的流程（捕获 `UnauthorizedHttpException` → optional 放行 → 否则 challenge + handleFailure），因此 `optional` / 401 两条分支走的是真实语义而非简化替身
+
+## 2026-12-29：PHP 8.5 / 8.6 兼容与 ThinkPHP 8 实测（新增 1 个用例）
+
+- 反射 `setAccessible()`：PHP 8.1 起反射默认开放，PHP 8.5 起调用会触发弃用警告；测试中 8 处调用改为仅在 `PHP_VERSION_ID < 80100` 时执行
+- PHP 8.6 扫描：`src/` 与 `tests/` 无 `finally` 内 return、构造/析构返回值、`is_double`/`is_long`/`is_integer`/`doubleval`、`spl_object_hash`、`mb_ereg*`/`mb_split`、`define()` 第三参数等 8.6 变更项；全量测试在 PHP 8.6.1 下通过
+- CI：测试矩阵由 `8.0 / 8.3` 扩展为 `8.0–8.6` 全版本
+- 真实 ThinkPHP 8.1.4 应用（`composer create-project topthink/think:^8.0`）实测发现并修复 3 个适配问题：
+  1. `JWTService::boot()` 调用了 ThinkPHP 8 不存在的 `Middleware::alias()`，启动时抛 `Call to undefined method think\Middleware::alias()`；改为合并写入 `middleware.alias` 配置
+  2. 绑定闭包 `function ($app)` 会被容器按参数名注入并抛 `method param miss:app`；改为在闭包外捕获 `$this->app`
+  3. `jwt:install` 命令未注册；在 `register()` 中调用 `$this->commands([InstallCommand::class])`
+- 实测通过：`php think service:discover` 退出码 0、`app('erik.jwt')` 返回 `JWT` 并可编解码、路由 `->middleware('jwt')` 无令牌返回 401 JSON、合法令牌返回 200 与 payload、`php think jwt:install` 发布 `config/jwt.php` 并写入 `.env`，PHP 8.5.6 与 8.6.1 均通过
 
 ## 2026-12-29：审计修复（新增 20 个用例）
 
@@ -58,7 +69,7 @@
 - `RedisTokenStorage::claim()`：`setnx` 返回 false 时用 `exists()` 确认键是否存在，连接故障抛 `STORAGE_ERROR` 而不是误报“刷新令牌已使用”（可被 `RetryTokenStorage` 重试）
 - `FileTokenStorage`：GC 增加 60 秒跨进程节流（`.gc.ts` 标记文件），不再每次概率写入都全目录读取；过期文件并发删除不再产生警告日志
 - 测试：新增 ES256/ES384 往返、EdDSA 往返与仅公钥验签、PS256 缺依赖构造报错、`Yii3DiConfigTest` 执行 `config/di.php` 容器闭包；Redis claim 连接故障用例
-- CI：测试矩阵覆盖 PHP 8.0 与 8.3（与 `composer.json` 声明的最低版本对齐）
+- CI：测试矩阵覆盖 PHP 8.0–8.6（与 `composer.json` 声明的最低版本对齐）
 
 ## 2026-12-29：边界与安全加固（新增 5 个用例）
 
@@ -142,7 +153,7 @@ API 均按 `yiisoft/yii2` 与 `yiisoft/yii-console` 真实源码核对后实现�
 ## 遗留说明
 
 - Memcached 相关 9 个测试在本地因扩展未安装跳过（`MemcachedTokenStorageTest` 的 setUp 检测 `class_exists('Memcached')`）；CI 环境有扩展时这些用例使用 mock 运行，仅 `testMemcachedStorageWithoutExtensionThrows` 按设计跳过
-- 框架集成测试基于桩类，未覆盖真实框架行为差异；若后续安装真实框架包，`tests/stubs/` 守卫会自动失效桩定义，但测试断言仍以桩语义为准
+- 框架集成测试基于桩类，仅 ThinkPHP 已在真实 ThinkPHP 8.1.4 应用中验证（见上），其余框架未覆盖真实行为差异；若后续安装真实框架包，`tests/stubs/` 守卫会自动失效桩定义，但测试断言仍以桩语义为准
 - `JWT::decode()` 的 `FirebaseJWT::$leeway` 为全局静态属性，多实例不同 leeway 会互相覆盖（源码注释已说明，测试按单实例使用）
 - 过期令牌的 `isBlacklisted()` 返回 false（报告"已过期"而非"已拉黑"），`testIsBlacklistedExpiredBlacklistedTokenReturnsFalse` 固化该行为
 - `Native\Guard::requireAuth()` 的失败分支会结束进程，单元测试只覆盖成功分支与 `Guard::respond()` 的输出，未做进程级退出测试；`examples/usage.php` 覆盖了 `authenticate()/check()` 的正常路径

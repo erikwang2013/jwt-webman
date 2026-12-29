@@ -34,7 +34,9 @@ class WebmanMiddlewareTest extends TestCase
         ];
         // 重置 Middleware 静态缓存，保证每个测试用独立配置
         $property = new \ReflectionProperty(Middleware::class, 'jwtInstance');
-        $property->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $property->setAccessible(true);
+        }
         $property->setValue(null, null);
     }
 
@@ -174,7 +176,9 @@ class WebmanMiddlewareTest extends TestCase
     private function resolveJwt(): \Erikwang2013\Jwt\JWT
     {
         $method = new \ReflectionMethod(Middleware::class, 'getJWT');
-        $method->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $method->setAccessible(true);
+        }
         return $method->invoke(null, $GLOBALS['__jwt_fw']['config']['plugin']['erikwang2013']['jwt']['jwt']);
     }
 }

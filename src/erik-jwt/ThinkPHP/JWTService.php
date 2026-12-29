@@ -18,7 +18,11 @@ class JWTService extends Service
 {
     public function register(): void
     {
-        $this->app->bind('erik.jwt', function ($app) {
+        $this->commands([InstallCommand::class]);
+
+        // 容器按参数名注入闭包参数，未类型化的 $app 会触发 "method param miss:app"，这里直接捕获
+        $app = $this->app;
+        $this->app->bind('erik.jwt', function () use ($app) {
             $config = $app->config->get('jwt', []);
 
             $connections = [];
@@ -38,6 +42,11 @@ class JWTService extends Service
 
     public function boot(): void
     {
-        $this->app->middleware->alias('jwt', Middleware::class);
+        // ThinkPHP 8 没有 Middleware::alias()，路由中间件别名从 middleware.alias 配置解析
+        $alias = array_merge(
+            (array) $this->app->config->get('middleware.alias', []),
+            ['jwt' => Middleware::class]
+        );
+        $this->app->config->set(['alias' => $alias], 'middleware');
     }
 }

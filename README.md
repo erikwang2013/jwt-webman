@@ -30,7 +30,7 @@
 
 ### 设计理念
 
-- **框架无关核心**：核心代码零框架依赖，可在任何 PHP 8.0+ 项目中使用
+- **框架无关核心**：核心代码零框架依赖，可在任何 PHP 8.0+ 项目中使用（已测试 PHP 8.0–8.6 全版本）
 - **原生深度集成**：每个框架适配层遵循各自的插件规范和惯用写法，而非生硬地统一封装
 - **统一配置格式**：七种接入方式共用一套配置结构，仅环境变量读取方式略有不同（Laravel / ThinkPHP / Hyperf 用框架 `env()`，webman / 原生 PHP / Yii2 / Yii3 用 `getenv()`）
 - **存储驱动可插拔**：黑名单支持 file / redis / database / memcached 四种后端，通过配置切换
@@ -64,7 +64,7 @@ jwt-webman/
 │   ├── Yii2/                        接入层：Component · AuthMethod 过滤器 · Identity · InstallController
 │   ├── Yii3/                        接入层：PSR-15 Middleware · InstallCommand · config-plugin 配置
 │   └── config/                      随包分发的各框架默认配置
-├── tests/                           337 个用例：核心、七种接入、存储驱动、签名安全
+├── tests/                           338 个用例：核心、七种接入、存储驱动、签名安全
 │   └── stubs/                       六框架最小化替身，无需安装框架即可跑测试
 ├── docs/                            文档与图形资源
 │   ├── pet.svg                      项目宠物「钥匙小卫 Kee」（柴犬门卫）
@@ -111,6 +111,8 @@ jwt-webman/
 - 六框架深度集成：中间件、门面模式、安装命令
 
 ## 安装
+
+环境要求：PHP >= 8.0（已测试 8.0–8.6）、`ext-json`。
 
 ```sh
 composer require erikwang2013/jwt-webman
@@ -363,6 +365,8 @@ return [
     \Erikwang2013\Jwt\ThinkPHP\JWTService::class,
 ];
 ```
+
+注册服务后会自动绑定 `erik.jwt`、注册路由中间件别名 `jwt` 以及 `jwt:install` 命令。
 
 **安装命令：**
 
