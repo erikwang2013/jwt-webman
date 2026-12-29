@@ -17,6 +17,7 @@ class LaravelFacadeTest extends TestCase
     public function testFacadeAccessor(): void
     {
         $method = new \ReflectionMethod(Facade::class, 'getFacadeAccessor');
+        $method->setAccessible(true); // PHP 8.0 反射调用 protected 方法前必须放开
         $this->assertSame('erik.jwt', $method->invoke(null));
     }
 

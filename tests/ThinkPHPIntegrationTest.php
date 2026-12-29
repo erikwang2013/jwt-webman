@@ -29,6 +29,7 @@ class ThinkPHPIntegrationTest extends TestCase
     public function testFacadeClass(): void
     {
         $method = new \ReflectionMethod(Facade::class, 'getFacadeClass');
+        $method->setAccessible(true); // PHP 8.0 反射调用 protected 方法前必须放开
         $this->assertSame('erik.jwt', $method->invoke(null));
         $this->assertTrue(is_subclass_of(Facade::class, \think\Facade::class));
     }
