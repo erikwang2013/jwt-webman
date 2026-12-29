@@ -71,6 +71,16 @@ class JWTFactoryTest extends TestCase
         JWTFactory::createFromConfig($config);
     }
 
+    public function testNonArrayStorageConfigThrowsConfigError(): void
+    {
+        $config = $this->baseConfig;
+        $config['storage'] = 'redis';
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::CONFIG_ERROR);
+        JWTFactory::createFromConfig($config);
+    }
+
     public function testRedisStorageRequiresResolver(): void
     {
         $config = $this->baseConfig;

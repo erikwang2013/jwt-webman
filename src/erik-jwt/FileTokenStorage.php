@@ -195,15 +195,25 @@ class FileTokenStorage implements TokenStorageInterface, AtomicTokenStorageInter
 
     private function garbageCollection(): void
     {
-        // mt_rand(1, 100) <= ($p * 100) 会让任何 p < 0.01 永远不触发
-        if ($this->gcProbability > 0 && (mt_rand() / mt_getrandmax()) < $this->gcProbability) {
-            $this->cleanup();
+        // 先按写入概率抽样，再用时间戳文件跨进程节流：避免黑名单条目多时
+        // 10% 的写入都要全目录读取/解析（每次清理至少间隔 60 秒）
+        if ($this->gcProbability <= 0 || (mt_rand() / mt_getrandmax()) >= $this->gcProbability) {
+            return;
         }
+        $marker = $this->storagePath . '/.gc.ts';
+        $now    = time();
+        $last   = @file_get_contents($marker);
+        if ($last !== false && $now - (int) $last < 60) {
+            return;
+        }
+        @file_put_contents($marker, (string) $now, LOCK_EX);
+        $this->cleanup();
     }
 
     private function deleteExpiredFile(string $filePath): void
     {
-        if (!unlink($filePath)) {
+        // 并发请求可能已先删掉同一过期文件，删除失败且文件确实还在才记日志
+        if (!@unlink($filePath) && file_exists($filePath)) {
             error_log("JWT: Failed to remove expired blacklist file: {$filePath}");
         }
     }

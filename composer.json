@@ -44,7 +44,9 @@
         "hyperf/framework": "For Hyperf framework integration",
         "yiisoft/yii2": "For Yii2 framework integration",
         "psr/http-server-middleware": "Required by the Yii3 PSR-15 middleware",
-        "yiisoft/yii-console": "For the Yii3 jwt:install console command"
+        "yiisoft/yii-console": "For the Yii3 jwt:install console command",
+        "phpseclib/phpseclib": "Required for PS256 (RSASSA-PSS) signatures",
+        "ext-sodium": "Required for EdDSA (Ed25519) signatures"
     },
     "extra": {
         "laravel": {

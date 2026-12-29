@@ -79,6 +79,10 @@ class JwtAuth extends AuthMethod
         try {
             $payload = $this->getService()->decode($token);
         } catch (JWTException $e) {
+            // 配置错误（如密钥过短）应暴露为 500，不能伪装成 401
+            if ($e->getCode() === JWTException::CONFIG_ERROR) {
+                throw $e;
+            }
             $this->fail($response, JWTException::userMessage($e));
         }
 

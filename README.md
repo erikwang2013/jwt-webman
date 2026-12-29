@@ -32,7 +32,7 @@
 
 - **框架无关核心**：核心代码零框架依赖，可在任何 PHP 8.0+ 项目中使用
 - **原生深度集成**：每个框架适配层遵循各自的插件规范和惯用写法，而非生硬地统一封装
-- **统一配置格式**：七种接入方式共用一套配置结构，仅环境变量读取方式略有不同（原生 PHP / Yii2 / Yii3 用 `getenv()`）
+- **统一配置格式**：七种接入方式共用一套配置结构，仅环境变量读取方式略有不同（Laravel / ThinkPHP / Hyperf 用框架 `env()`，webman / 原生 PHP / Yii2 / Yii3 用 `getenv()`）
 - **存储驱动可插拔**：黑名单支持 file / redis / database / memcached 四种后端，通过配置切换
 - **渐进式接入**：可从最简单的 file 存储起步，业务增长后无缝切换到 redis 或 database
 
@@ -64,7 +64,7 @@ jwt-webman/
 │   ├── Yii2/                        接入层：Component · AuthMethod 过滤器 · Identity · InstallController
 │   ├── Yii3/                        接入层：PSR-15 Middleware · InstallCommand · config-plugin 配置
 │   └── config/                      随包分发的各框架默认配置
-├── tests/                           317 个用例：核心、七种接入、存储驱动、签名安全
+├── tests/                           337 个用例：核心、七种接入、存储驱动、签名安全
 │   └── stubs/                       六框架最小化替身，无需安装框架即可跑测试
 ├── docs/                            文档与图形资源
 │   ├── pet.svg                      项目宠物「钥匙小卫 Kee」（柴犬门卫）
@@ -102,7 +102,7 @@ jwt-webman/
 
 ## 功能特性
 
-- JWT 令牌生成（支持 HS256 / HS384 / HS512 / RS256 等算法；非对称算法填私钥 PEM，验签时自动推导公钥）
+- JWT 令牌生成（支持 HS256 / HS384 / HS512 / RS256 / RS384 / RS512 / PS256 / ES256 / ES256K / ES384 / EdDSA；RS*/PS*/ES* 填私钥 PEM，验签时自动推导公钥；EdDSA 填 base64url 的 sodium 密钥对或公钥；PS256 需安装 `phpseclib/phpseclib`，EdDSA 需 `ext-sodium`）
 - 令牌验证（支持时间容差 leeway）
 - 刷新令牌（Refresh Token，轮换时旧 jti 自动入黑名单）
 - 令牌黑名单（支持 redis、database、memcached、file 四种存储驱动）
@@ -701,7 +701,7 @@ $payload = $jwt->decode($accessToken, false);   // 默认行为
 
 ### 存储故障与 fail_open
 
-`decode()` 查询黑名单时若存储抛错，默认向上抛出 `JWTException`（`STORAGE_ERROR`），中间件据此返回 401 —— 这是刻意选择的 fail-closed：撤销信息不可信时不放行。更看重可用性的业务可以显式打开 `storage.fail_open`，此时故障期间签名有效的令牌会被放行，并记录 error 日志。`database` 驱动在 PDO 静默错误模式（`ERRMODE_SILENT`，PDO 默认值）下同样会抛出，不会静默放行。刷新令牌的原子领取失败一律按「已使用」拒绝，不受 `fail_open` 影响——否则并发下可能放行两次刷新。
+`decode()` 查询黑名单时若存储抛错，默认向上抛出 `JWTException`（`STORAGE_ERROR`），中间件据此返回 401 —— 这是刻意选择的 fail-closed：撤销信息不可信时不放行。`isBlacklisted()` 遵循同一策略。更看重可用性的业务可以显式打开 `storage.fail_open`，此时故障期间签名有效的令牌会被放行，并记录 error 日志。`database` 驱动在 PDO 静默错误模式（`ERRMODE_SILENT`，PDO 默认值）下同样会抛出，不会静默放行。刷新令牌的原子领取失败一律按「已使用」拒绝，不受 `fail_open` 影响——否则并发下可能放行两次刷新。
 
 ### 刷新令牌的有效期
 
@@ -733,6 +733,13 @@ use Hyperf\Crontab\Annotation\Crontab;
 #[Crontab(name: 'JwtCleanup', rule: '0 */1 * * *')]
 public function cleanup(): void { $this->jwt->cleanup(); }
 ```
+
+### 辅助 API
+
+- `JWTException::fromException(Exception $e, string $context = '')`：把底层异常包装成 `JWTException`，消息含 connection / timeout 时归为 `NETWORK_ERROR`，其余归为 `STORAGE_ERROR`
+- `JWTException::networkError(string $message)`：构造 `NETWORK_ERROR` 异常
+- `Config::set(string $key, $value)`：按点号路径修改内存中的配置（如 `$config->set('storage.type', 'redis')`）
+- `RedisTokenStorage::isConnected()` / `reconnect()`：查询连接是否已建立、主动关闭并重新连接（`reconnect()` 失败抛 `STORAGE_ERROR`）
 
 ## 项目宠物
 

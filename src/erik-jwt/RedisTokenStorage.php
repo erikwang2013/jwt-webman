@@ -100,6 +100,11 @@ class RedisTokenStorage implements TokenStorageInterface, AtomicTokenStorageInte
         $key = $this->key($jti);
         try {
             if (!$this->redis()->setnx($key, '1')) {
+                // phpredis 在超时/断链时 setnx 也返回 false，必须确认键真的存在，
+                // 否则连接故障会被误报成"刷新令牌已使用"且跳过重试
+                if (!$this->redis()->exists($key)) {
+                    throw JWTException::storageError('Redis claim failed: no reply from server');
+                }
                 return false;
             }
             $this->redis()->expire($key, $ttl);
