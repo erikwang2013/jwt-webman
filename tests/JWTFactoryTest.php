@@ -190,7 +190,9 @@ class JWTFactoryTest extends TestCase
         $config['advanced']['retry_attempts'] = 3;
         $jwt = JWTFactory::createFromConfig($config);
         $property = new \ReflectionProperty(JWT::class, 'tokenStorage');
-        $property->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $property->setAccessible(true);
+        }
         $this->assertInstanceOf(\Erikwang2013\Jwt\RetryTokenStorage::class, $property->getValue($jwt));
         $token = $jwt->encode(['uid' => 8]);
         $this->assertSame(8, $jwt->decode($token)['uid']);
@@ -231,7 +233,9 @@ class JWTFactoryTest extends TestCase
         // 闭包里的 static 在 PHP-FPM 下每个请求都会重置，节流必须落到时间戳文件上
         $marker = sys_get_temp_dir() . '/jwt_factory_marker_' . bin2hex(random_bytes(6));
         $method = new \ReflectionMethod(JWTFactory::class, 'cleanupDue');
-        $method->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $method->setAccessible(true);
+        }
 
         try {
             $this->assertTrue($method->invoke(null, $marker, 3600), '首次运行应执行清理');

@@ -38,6 +38,12 @@ namespace think {
             public function boot(): void
             {
             }
+
+            protected function commands($commands): void
+            {
+                $commands = is_array($commands) ? $commands : func_get_args();
+                $GLOBALS['__jwt_fw']['commands'] = array_merge($GLOBALS['__jwt_fw']['commands'], $commands);
+            }
         }
     }
 

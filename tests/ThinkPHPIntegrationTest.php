@@ -29,7 +29,9 @@ class ThinkPHPIntegrationTest extends TestCase
     public function testFacadeClass(): void
     {
         $method = new \ReflectionMethod(Facade::class, 'getFacadeClass');
-        $method->setAccessible(true); // PHP 8.0 反射调用 protected 方法前必须放开
+        if (PHP_VERSION_ID < 80100) { // PHP 8.0 反射调用 protected 方法前必须放开；8.1+ 默认开放，8.5 起 setAccessible() 已弃用
+            $method->setAccessible(true);
+        }
         $this->assertSame('erik.jwt', $method->invoke(null));
         $this->assertTrue(is_subclass_of(Facade::class, \think\Facade::class));
     }
@@ -82,7 +84,14 @@ class ThinkPHPIntegrationTest extends TestCase
         $service->boot();
         $this->assertSame(
             Middleware::class,
-            $GLOBALS['__jwt_fw']['middleware_aliases']['jwt']
+            $GLOBALS['__jwt_fw']['config']['middleware']['alias']['jwt']
         );
+    }
+
+    public function testRegisterRegistersInstallCommand(): void
+    {
+        $service = new JWTService($this->app);
+        $service->register();
+        $this->assertContains(\Erikwang2013\Jwt\ThinkPHP\InstallCommand::class, $GLOBALS['__jwt_fw']['commands']);
     }
 }
