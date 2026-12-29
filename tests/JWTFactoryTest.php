@@ -211,7 +211,7 @@ class JWTFactoryTest extends TestCase
             $this->assertTrue($jwt->isBlacklisted($token));
             $this->assertNotEmpty(glob($dir . '/*.json'));
         } finally {
-            foreach (glob($dir . '/*.json') ?: [] as $f) {
+            foreach (array_merge(glob($dir . '/*.json') ?: [], glob($dir . '/.gc.ts') ?: []) as $f) {
                 unlink($f);
             }
             rmdir($dir);
