@@ -158,4 +158,70 @@ class SignatureSecurityTest extends TestCase
 
         $this->assertSame(5, $jwt->decode($token)['uid']);
     }
+
+    public function testEs256RoundTripWithEcPrivateKeyPem(): void
+    {
+        $this->assertEcRoundTrip('ES256', 'prime256v1');
+    }
+
+    public function testEs384RoundTripWithEcPrivateKeyPem(): void
+    {
+        $this->assertEcRoundTrip('ES384', 'secp384r1');
+    }
+
+    private function assertEcRoundTrip(string $alg, string $curve): void
+    {
+        if (!function_exists('openssl_pkey_new')) {
+            $this->markTestSkipped('OpenSSL extension not available');
+        }
+        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => $curve]);
+        if ($key === false) {
+            $this->markTestSkipped("OpenSSL curve {$curve} not available");
+        }
+        $this->assertTrue(openssl_pkey_export($key, $pem));
+
+        $config = $this->validConfig;
+        $config['secret_key'] = $pem;
+        $config['algorithm'] = $alg;
+        $jwt = new JWT($config);
+
+        $token = $jwt->encode(['uid' => 42]);
+        $this->assertSame(42, $jwt->decode($token)['uid']);
+    }
+
+    public function testEdDsaRoundTripDerivesPublicKeyFromKeypair(): void
+    {
+        if (!function_exists('sodium_crypto_sign_keypair')) {
+            $this->markTestSkipped('sodium extension not available');
+        }
+        $keypair = sodium_crypto_sign_keypair();
+        $secret  = sodium_crypto_sign_secretkey($keypair);
+        $public  = sodium_crypto_sign_publickey($keypair);
+
+        $config = $this->validConfig;
+        $config['secret_key'] = $this->base64UrlEncode($secret);
+        $config['algorithm'] = 'EdDSA';
+        $jwt = new JWT($config);
+        $token = $jwt->encode(['uid' => 7]);
+        $this->assertSame(7, $jwt->decode($token)['uid']);
+
+        // 只配 32 字节公钥的部署（只验签）也能解出同一枚令牌
+        $config['secret_key'] = $this->base64UrlEncode($public);
+        $verifier = new JWT($config);
+        $this->assertSame(7, $verifier->decode($token)['uid']);
+    }
+
+    public function testPs256WithoutPhpseclibFailsAtConstruction(): void
+    {
+        if (class_exists(\phpseclib3\Crypt\RSA::class)) {
+            $this->markTestSkipped('phpseclib is installed');
+        }
+        $config = $this->validConfig;
+        $config['secret_key'] = $this->rsaPrivateKeyPem();
+        $config['algorithm'] = 'PS256';
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::CONFIG_ERROR);
+        new JWT($config);
+    }
 }

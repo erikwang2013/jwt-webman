@@ -1,19 +1,19 @@
 # JWT Webman 插件单元测试报告
 
-> 2026-12-29 更新：修复刷新令牌非原子回退未校验拉黑结果、中间件 except 非法/非字符串正则与 `#` 定界符处理、重试延迟负数崩溃、Hyperf 切面例外路径依赖容器绑定，当前为 317 tests / 674 assertions（9 skipped）。
+> 2026-12-29 更新：修复 EdDSA 公钥推导、PS256 缺少 phpseclib 的构造期校验、`getenv()` 模板把 `0` 当成未设置、`isBlacklisted()` 存储故障 fail-open、配置错误伪装成 401、Redis `claim()` 连接失败误报、File GC 全目录扫描节流等，当前为 337 tests / 842 assertions（9 skipped）。
 
-- 日期：2026-10-19（在 2026-09-29 报告基础上复跑）
+- 日期：2026-12-29（在 2026-10-19 报告基础上复跑）
 - 运行环境：PHP 8.5.6 / PHPUnit 9.6.35
 - 运行命令：`vendor/bin/phpunit`（CI 使用 `composer test`）
-- CI：Auto Release 工作流在创建 tag 前以 PHP 8.3 运行 `composer test`；Memcached 扩展存在时相关用例使用 mock 运行，仅“缺少扩展”用例按设计跳过
+- CI：Auto Release 工作流在创建 tag 前以 PHP 8.0 / 8.3 运行 `composer test`；Memcached 扩展存在时相关用例使用 mock 运行，仅“缺少扩展”用例按设计跳过
 
 ## 测试统计
 
 | 指标 | 数值 |
 |------|------|
-| 测试总数 | 317 |
-| 断言总数 | 674 |
-| 通过 | 308 |
+| 测试总数 | 337 |
+| 断言总数 | 842 |
+| 通过 | 328 |
 | 跳过 | 9（全部为 Memcached 扩展缺失） |
 | 失败 | 0 |
 | 错误 | 0 |
@@ -48,6 +48,17 @@
 ### 测试基础设施
 - `tests/FrameworkStubs.php`（入口）拆分为 `tests/stubs/` 下 8 个文件（PSR/全局/Laravel/ThinkPHP/Webman/Hyperf/Yii2/Yii3），均 ≤500 行；所有类/接口/函数带 class_exists/function_exists 守卫，真实包存在时自动跳过桩定义
 - Yii2 桩按真实源码复刻 `AuthMethod::beforeAction` 的流程（捕获 `UnauthorizedHttpException` → optional 放行 → 否则 challenge + handleFailure），因此 `optional` / 401 两条分支走的是真实语义而非简化替身
+
+## 2026-12-29：审计修复（新增 20 个用例）
+
+- `JWT`：EdDSA 从 64 字节 sodium 密钥对推导 32 字节公钥（仅配公钥时保持原样）；PS256 在缺 `phpseclib/phpseclib` 时构造即报 `CONFIG_ERROR`（composer suggest 同步补充）；`isBlacklisted()` 存储故障改走与 `decode()` 相同的 `storage.fail_open` 策略（默认 fail-closed 抛 `STORAGE_ERROR`）；`refresh()` 先签发再领取，签发失败不再白白作废旧刷新令牌
+- 配置模板：webman / 原生 PHP / Yii2 / Yii3 的 `auto_create_table`、Yii2 / Yii3 的 `gc_probability` 改用显式 `=== false` 判断，修复环境变量 `0` 被当成未设置的问题；新增 `ConfigTemplatesTest` 用环境变量覆盖加载全部 7 份模板
+- 适配层：webman 中间件、Hyperf 切面、Yii2 `JwtAuth` 的 `CONFIG_ERROR` 不再伪装成 401，改为向上抛出（500）
+- `JWTFactory`：非数组 `storage` / `storage.config` 抛 `CONFIG_ERROR` 而非 `TypeError`；移除默认合并里遗留的无用 `database` 键
+- `RedisTokenStorage::claim()`：`setnx` 返回 false 时用 `exists()` 确认键是否存在，连接故障抛 `STORAGE_ERROR` 而不是误报“刷新令牌已使用”（可被 `RetryTokenStorage` 重试）
+- `FileTokenStorage`：GC 增加 60 秒跨进程节流（`.gc.ts` 标记文件），不再每次概率写入都全目录读取；过期文件并发删除不再产生警告日志
+- 测试：新增 ES256/ES384 往返、EdDSA 往返与仅公钥验签、PS256 缺依赖构造报错、`Yii3DiConfigTest` 执行 `config/di.php` 容器闭包；Redis claim 连接故障用例
+- CI：测试矩阵覆盖 PHP 8.0 与 8.3（与 `composer.json` 声明的最低版本对齐）
 
 ## 2026-12-29：边界与安全加固（新增 5 个用例）
 

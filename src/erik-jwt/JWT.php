@@ -51,6 +51,11 @@ class JWT
             throw JWTException::configError('Unsupported algorithm: ' . (is_string($algorithm) ? $algorithm : gettype($algorithm)));
         }
 
+        // PS256 依赖 phpseclib；不在这里拦住会在首次签发/验签时才抛 DomainException
+        if ($algorithm === 'PS256' && !class_exists(\phpseclib3\Crypt\RSA::class)) {
+            throw JWTException::configError('PS256 requires phpseclib/phpseclib (composer require phpseclib/phpseclib)');
+        }
+
         $this->config       = $config;
         $this->secretKey    = $secretKey;
         // firebase v7 签名要求私钥、验签要求公钥：单密钥配置下非对称算法从私钥推导公钥，
@@ -67,6 +72,11 @@ class JWT
                     $this->verifyKey = $details['key'];
                 }
             }
+        }
+        if ($algorithm === 'EdDSA') {
+            // 64 字节 sodium 密钥对（seed + 公钥）验签时只能用后 32 字节公钥；
+            // 配置直接给 32 字节公钥（只验签部署）时 edDsaPublicKey() 返回 null，保持原样
+            $this->verifyKey = self::edDsaPublicKey($secretKey) ?? $secretKey;
         }
         $this->algorithm    = $algorithm;
         $this->issuer       = $config['issuer'] ?? '';
@@ -233,22 +243,25 @@ class JWT
             throw JWTException::expired();
         }
 
+        $oldJti = $payload['jti'];
+        unset($payload['iat'], $payload['nbf'], $payload['exp'], $payload['jti']);
+        // 先签发再领取：签发失败（如运行期算法/密钥问题）时旧刷新令牌不会被白白作废
+        $newToken = $this->encode($payload, $newExpire);
+
         if ($this->tokenStorage instanceof AtomicTokenStorageInterface) {
             // 原子领取：并发提交同一刷新令牌时只有一个请求能赢
-            if (!$this->tokenStorage->claim($payload['jti'], $oldExp)) {
+            if (!$this->tokenStorage->claim($oldJti, $oldExp)) {
                 throw JWTException::invalid('Refresh token has already been used');
             }
         } else {
             // 自定义存储不支持原子领取，退回旧的先查后写（并发下不保证一次性）；
             // 拉黑失败仍换发新令牌会让旧刷新令牌继续可用，必须按存储故障拒绝
-            if (!$this->tokenStorage->blacklist($payload['jti'], $oldExp)) {
+            if (!$this->tokenStorage->blacklist($oldJti, $oldExp)) {
                 throw JWTException::storageError('Failed to revoke refresh token');
             }
         }
 
-        unset($payload['iat'], $payload['nbf'], $payload['exp'], $payload['jti']);
-
-        return $this->encode($payload, $newExpire);
+        return $newToken;
     }
 
     /**
@@ -257,6 +270,23 @@ class JWT
     private function generateJti(): string
     {
         return bin2hex(random_bytes(16));
+    }
+
+    /**
+     * 从 EdDSA（Ed25519）密钥对推导 base64url 公钥；不是 64 字节密钥对时返回 null。
+     */
+    private static function edDsaPublicKey(string $keyMaterial): ?string
+    {
+        $lines   = array_filter(explode("\n", $keyMaterial));
+        $encoded = (string) end($lines);
+        $decoded = base64_decode(strtr($encoded, '-_', '+/'));
+        if ($decoded === false || strlen($decoded) !== 64) {
+            return null;
+        }
+        // sodium 密钥对布局：seed(32) || 公钥(32)
+        $publicKey = substr($decoded, 32);
+
+        return rtrim(strtr(base64_encode($publicKey), '+/', '-_'), '=');
     }
 
     /**
@@ -303,17 +333,23 @@ class JWT
      *
      * 只按 jti 查黑名单，不验证签名（单次存储读取）。安全关键的校验路径请先 decode()；
      * 不要用本方法单独做鉴权判断——伪造的未签名令牌同样会走到这里。
+     * 存储故障遵循 storage.fail_open 策略：默认抛 STORAGE_ERROR，fail_open=true 时记日志并返回 false。
      */
     public function isBlacklisted(string $token): bool
     {
         try {
             $payload = $this->getPayloadWithoutValidation($token);
-            return isset($payload['jti']) && $this->tokenStorage->isBlacklisted($payload['jti']);
         } catch (\Throwable $e) {
             // 含 TypeError/Error：这里是未验证令牌的入口，任何输入都不能变成 500
             $this->logger->error($e->getMessage());
             return false;
         }
+
+        if (!isset($payload['jti'])) {
+            return false;
+        }
+
+        return $this->isBlacklistedJti($payload['jti']);
     }
 
     /**

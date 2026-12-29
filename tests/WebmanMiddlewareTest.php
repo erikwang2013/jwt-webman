@@ -160,6 +160,17 @@ class WebmanMiddlewareTest extends TestCase
         $this->assertSame('Token has been blacklisted', $body['msg']);
     }
 
+    public function testConfigErrorIsNotReportedAs401(): void
+    {
+        $this->jwtConfig['secret_key'] = 'too-short';
+        $GLOBALS['__jwt_fw']['config']['plugin']['erikwang2013']['jwt']['jwt'] = $this->jwtConfig;
+        $request = new Request('private', ['Authorization' => 'Bearer any.token.here']);
+
+        $this->expectException(\Erikwang2013\Jwt\JWTException::class);
+        $this->expectExceptionCode(\Erikwang2013\Jwt\JWTException::CONFIG_ERROR);
+        (new Middleware())->process($request, $this->next());
+    }
+
     private function resolveJwt(): \Erikwang2013\Jwt\JWT
     {
         $method = new \ReflectionMethod(Middleware::class, 'getJWT');

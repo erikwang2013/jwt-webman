@@ -167,4 +167,26 @@ class FileTokenStorageTest extends TestCase
         $s->setGcProbability(2.0);
         $this->assertTrue(true);
     }
+    public function testGarbageCollectionIsThrottled(): void
+    {
+        $s = new FileTokenStorage($this->tempDir);
+        $s->setGcProbability(1.0);
+
+        // 第一次写入触发清理并写下节流标记
+        $s->blacklist(bin2hex(random_bytes(16)), time() + 3600);
+        $this->assertFileExists($this->tempDir . '/.gc.ts');
+
+        // 60 秒内再次写入不再全目录清理：手工放入的过期文件仍在
+        $expired = bin2hex(random_bytes(16));
+        file_put_contents(
+            $this->tempDir . "/{$expired}.json",
+            json_encode(['jti' => $expired, 'expire_time' => time() - 100, 'created_at' => time() - 200])
+        );
+        $s->blacklist(bin2hex(random_bytes(16)), time() + 3600);
+        $this->assertFileExists($this->tempDir . "/{$expired}.json");
+
+        // 显式 cleanup() 不受节流影响
+        $this->assertTrue($s->cleanup());
+        $this->assertFileDoesNotExist($this->tempDir . "/{$expired}.json");
+    }
 }

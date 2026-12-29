@@ -198,4 +198,13 @@ class Yii2MiddlewareTest extends TestCase
         $this->expectException(InvalidConfigException::class);
         $this->authenticate(['Authorization' => 'Bearer whatever']);
     }
+
+    public function testConfigErrorIsNotReportedAs401(): void
+    {
+        Yii::$app->set('jwt', new JwtService(['config' => ['secret_key' => 'too-short']]));
+
+        $this->expectException(\Erikwang2013\Jwt\JWTException::class);
+        $this->expectExceptionCode(\Erikwang2013\Jwt\JWTException::CONFIG_ERROR);
+        $this->authenticate(['Authorization' => 'Bearer some.token.here']);
+    }
 }

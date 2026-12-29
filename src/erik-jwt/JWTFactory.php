@@ -66,10 +66,19 @@ class JWTFactory
      */
     private static function createTokenStorage(array $config, array $connections): TokenStorageInterface
     {
+        $storage = $config['storage'] ?? [];
+        if (!is_array($storage)) {
+            throw JWTException::configError('storage config must be an array');
+        }
+        $storageConfig = $storage['config'] ?? [];
+        if (!is_array($storageConfig)) {
+            throw JWTException::configError('storage.config must be an array');
+        }
+
         $merged = array_merge(
-            ['database' => 0, 'prefix' => 'jwt_blacklist:', 'path' => null, 'table_name' => 'jwt_blacklist', 'servers' => []],
-            $config['storage'] ?? [],
-            $config['storage']['config'] ?? []
+            ['prefix' => 'jwt_blacklist:', 'path' => null, 'table_name' => 'jwt_blacklist', 'servers' => []],
+            $storage,
+            $storageConfig
         );
         $type = $merged['type'] ?? 'file';
         // 拼写错误（如 'rediss'）不能悄悄退回文件存储：黑名单会落到本地磁盘，

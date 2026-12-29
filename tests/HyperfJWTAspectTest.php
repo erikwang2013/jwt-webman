@@ -121,4 +121,28 @@ class HyperfJWTAspectTest extends TestCase
         $this->assertSame(401, $response->getStatusCode());
         $this->assertSame(401, $response->getData()['code']);
     }
+
+    public function testConfigErrorIsNotReportedAs401(): void
+    {
+        $container = new class implements \Psr\Container\ContainerInterface {
+            public function get(string $id)
+            {
+                throw \Erikwang2013\Jwt\JWTException::configError('Secret key must be at least 32 characters (256 bits)');
+            }
+
+            public function has(string $id): bool
+            {
+                return true;
+            }
+        };
+        $aspect = new JWTAspect(
+            $container,
+            new \JwtTestHyperfRequest('/private', ['Authorization' => 'Bearer any.token.here']),
+            new \JwtTestHyperfResponse()
+        );
+
+        $this->expectException(\Erikwang2013\Jwt\JWTException::class);
+        $this->expectExceptionCode(\Erikwang2013\Jwt\JWTException::CONFIG_ERROR);
+        $aspect->process(new \Hyperf\Di\Aop\ProceedingJoinPoint('pjp-result'));
+    }
 }

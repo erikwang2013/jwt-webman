@@ -102,11 +102,27 @@ class RedisTokenStorageTest extends TestCase
 
     public function testClaimLosesWhenKeyExists(): void
     {
-        $redis = $this->makeRedis('PONG');
+        $redis = $this->makeRedis('PONG', 1);
         $redis->setnxResult = false;
         $storage = new RedisTokenStorage(fn () => $redis);
 
         $this->assertFalse($storage->claim('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600));
+        $this->assertSame(0, $redis->expireCalls);
+    }
+
+    public function testClaimSetnxFalseWithoutKeyThrowsStorageError(): void
+    {
+        // phpredis 连接失败时 setnx 返回 false；键不存在说明是连接故障而非"已使用"
+        $redis = $this->makeRedis('PONG', false);
+        $redis->setnxResult = false;
+        $storage = new RedisTokenStorage(fn () => $redis);
+
+        try {
+            $storage->claim('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6', time() + 3600);
+            $this->fail('Expected exception not thrown');
+        } catch (JWTException $e) {
+            $this->assertSame(JWTException::STORAGE_ERROR, $e->getCode());
+        }
         $this->assertSame(0, $redis->expireCalls);
     }
 

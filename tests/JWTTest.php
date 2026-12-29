@@ -87,6 +87,77 @@ class JWTTest extends TestCase
         $this->assertSame(1, $jwt->decode($token)['uid']);
     }
 
+    public function testIsBlacklistedStorageFailureIsFailClosedByDefault(): void
+    {
+        $config = $this->validConfig;
+        $config['_token_storage'] = $this->brokenStorage();
+        $jwt = new JWT($config);
+        $token = $jwt->encode(['uid' => 1]);
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWTException::STORAGE_ERROR);
+        $jwt->isBlacklisted($token);
+    }
+
+    public function testIsBlacklistedStorageFailureWithFailOpenReturnsFalse(): void
+    {
+        $config = $this->validConfig;
+        $config['_token_storage'] = $this->brokenStorage();
+        $config['storage'] = ['fail_open' => true];
+        $jwt = new JWT($config);
+        $token = $jwt->encode(['uid' => 1]);
+
+        $this->assertFalse($jwt->isBlacklisted($token));
+    }
+
+    public function testRefreshDoesNotClaimTokenWhenEncodeFails(): void
+    {
+        $storage = new class implements TokenStorageInterface, AtomicTokenStorageInterface {
+            public $claims = 0;
+
+            public function blacklist(string $jti, int $expireTime): bool
+            {
+                $this->claims++;
+                return true;
+            }
+
+            public function isBlacklisted(string $jti): bool
+            {
+                return false;
+            }
+
+            public function cleanup(): bool
+            {
+                return true;
+            }
+
+            public function claim(string $jti, int $expireTime): bool
+            {
+                $this->claims++;
+                return true;
+            }
+        };
+        $config = $this->validConfig;
+        $config['_token_storage'] = $storage;
+        $refresh = (new JWT($config))->encode(['uid' => 1, 'token_type' => 'refresh']);
+
+        $failing = new class($config) extends JWT {
+            public function encode(array $payload, int $expire = 0, array $headers = []): string
+            {
+                throw new \RuntimeException('encode failed');
+            }
+        };
+
+        try {
+            $failing->refresh($refresh);
+            $this->fail('Expected RuntimeException');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('encode failed', $e->getMessage());
+        }
+        // 签发失败时旧刷新令牌不应被领取/拉黑
+        $this->assertSame(0, $storage->claims);
+    }
+
     public function testRefreshUsesConfiguredRefreshExpire(): void
     {
         $jwt = new JWT($this->validConfig);

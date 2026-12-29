@@ -68,6 +68,10 @@ class Middleware implements MiddlewareInterface
             $payload = self::getJWT($config)->decode($token);
             $request->jwt_payload = $payload;
         } catch (JWTException $e) {
+            // 配置错误（如密钥过短）应暴露为 500，不能伪装成 401
+            if ($e->getCode() === JWTException::CONFIG_ERROR) {
+                throw $e;
+            }
             return new Response(401, ['Content-Type' => 'application/json'],
                 json_encode(['code' => 401, 'msg' => JWTException::userMessage($e), 'data' => null]));
         }
